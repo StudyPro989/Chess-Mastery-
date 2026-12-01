@@ -167,4 +167,38 @@ class ChessEngineTest {
             assertNotNull("Illegal library move ${concept.exerciseSolutionUci} in ${concept.id}", ChessMoveGenerator.findMove(st, concept.exerciseSolutionUci))
         }
     }
+
+    @Test
+    fun materialSummaryTracksCapturesAndPointLead() {
+        // White is up a Queen (missing Black queen)
+        val fenUpQueen = "rnb1kbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
+        val summary = com.example.chess.computeMaterialSummary(ChessBoardState.fromFen(fenUpQueen))
+        assertEquals(9, summary.whitePointLead)
+        assertEquals(-9, summary.blackPointLead)
+        assertTrue(summary.capturedByWhite.any { it.type == com.example.chess.PieceType.QUEEN })
+        assertTrue(summary.capturedByBlack.isEmpty())
+    }
+
+    @Test
+    fun playUiStateDetectsOpeningsAndSupportsReviewPly() {
+        val ruy = PgnCodec.importPgn("1. e4 e5 2. Nf3 Nc6 3. Bb5 a6").getOrThrow()
+        var s = ChessBoardState.initial()
+        val snapshots = mutableListOf(s)
+        ruy.moves.forEach { mv ->
+            s = s.applyMove(mv)
+            snapshots.add(s)
+        }
+        val state = com.example.ui.viewmodel.PlayUiState(
+            boardState = s,
+            moveHistory = ruy.moves,
+            sanHistory = ruy.sanMoves,
+            stateSnapshots = snapshots,
+            reviewPly = 2
+        )
+        assertTrue(state.detectedOpeningLabel.contains("C"))
+        assertEquals(2, state.activeSnapshotIndex)
+        assertEquals(snapshots[2], state.displayedPlayBoard)
+        assertEquals("!", MoveClassification.EXCELLENT.symbol)
+        assertEquals("Tournament Green & Cream", com.example.ui.theme.ChessBoardTheme.TOURNAMENT_GREEN.displayName)
+    }
 }

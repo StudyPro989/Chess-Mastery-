@@ -153,14 +153,74 @@ enum class AiDifficulty(val tier: Int, val displayName: String, val estimatedElo
     }
 }
 
-enum class MoveClassification(val label: String) {
-    BEST("Best"),
-    EXCELLENT("Excellent"),
-    GOOD("Good"),
-    INACCURACY("Inaccuracy"),
-    MISTAKE("Mistake"),
-    BLUNDER("Blunder"),
-    MISSED_OPPORTUNITY("Missed Opportunity")
+enum class MoveClassification(val label: String, val symbol: String) {
+    BEST("Best", "★"),
+    EXCELLENT("Excellent", "!"),
+    GOOD("Good", "✓"),
+    INACCURACY("Inaccuracy", "?!"),
+    MISTAKE("Mistake", "?"),
+    BLUNDER("Blunder", "??"),
+    MISSED_OPPORTUNITY("Missed Win", "⚡")
+}
+
+data class BoardMaterialSummary(
+    val capturedByWhite: List<Piece>,
+    val capturedByBlack: List<Piece>,
+    val whitePointLead: Int
+) {
+    val blackPointLead: Int get() = -whitePointLead
+}
+
+fun computeMaterialSummary(board: ChessBoardState): BoardMaterialSummary {
+    val startCounts = mapOf(
+        PieceType.QUEEN to 1,
+        PieceType.ROOK to 2,
+        PieceType.BISHOP to 2,
+        PieceType.KNIGHT to 2,
+        PieceType.PAWN to 8
+    )
+    val pointValues = mapOf(
+        PieceType.QUEEN to 9,
+        PieceType.ROOK to 5,
+        PieceType.BISHOP to 3,
+        PieceType.KNIGHT to 3,
+        PieceType.PAWN to 1
+    )
+    val presentWhite = mutableMapOf<PieceType, Int>()
+    val presentBlack = mutableMapOf<PieceType, Int>()
+    var whitePts = 0
+    var blackPts = 0
+
+    for (p in board.pieces) {
+        if (p == null || p.type == PieceType.KING) continue
+        val pts = pointValues[p.type] ?: 0
+        if (p.color == PieceColor.WHITE) {
+            presentWhite[p.type] = (presentWhite[p.type] ?: 0) + 1
+            whitePts += pts
+        } else {
+            presentBlack[p.type] = (presentBlack[p.type] ?: 0) + 1
+            blackPts += pts
+        }
+    }
+
+    val order = listOf(PieceType.QUEEN, PieceType.ROOK, PieceType.BISHOP, PieceType.KNIGHT, PieceType.PAWN)
+    val capturedByWhite = buildList {
+        for (type in order) {
+            val missing = ((startCounts[type] ?: 0) - (presentBlack[type] ?: 0)).coerceAtLeast(0)
+            repeat(missing) { add(Piece(PieceColor.BLACK, type)) }
+        }
+    }
+    val capturedByBlack = buildList {
+        for (type in order) {
+            val missing = ((startCounts[type] ?: 0) - (presentWhite[type] ?: 0)).coerceAtLeast(0)
+            repeat(missing) { add(Piece(PieceColor.WHITE, type)) }
+        }
+    }
+    return BoardMaterialSummary(
+        capturedByWhite = capturedByWhite,
+        capturedByBlack = capturedByBlack,
+        whitePointLead = whitePts - blackPts
+    )
 }
 
 data class EngineEvaluation(

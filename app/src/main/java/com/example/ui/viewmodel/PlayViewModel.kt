@@ -14,6 +14,8 @@ import com.example.chess.GameTermination
 import com.example.chess.MoveClassification
 import com.example.chess.PgnCodec
 import com.example.chess.PieceColor
+import com.example.curriculum.BlackOpeningsData
+import com.example.curriculum.WhiteOpeningsData
 import com.example.data.AcademyRepository
 import com.example.data.AiCoachProvider
 import com.example.data.AiCoachService
@@ -57,8 +59,59 @@ data class PlayUiState(
     val selectedAnalysisPly: Int? = null,
     val coachReviewsByPly: Map<Int, MoveCoachReview> = emptyMap(),
     val isFetchingAiReview: Boolean = false,
-    val aiReviewError: String? = null
+    val aiReviewError: String? = null,
+    val reviewPly: Int? = null
 ) {
+    val activeSnapshotIndex: Int
+        get() = (reviewPly ?: sanHistory.size).coerceIn(0, (stateSnapshots.size - 1).coerceAtLeast(0))
+
+    val displayedPlayBoard: ChessBoardState
+        get() = stateSnapshots.getOrElse(activeSnapshotIndex) { boardState }
+
+    val displayedLastMove: ChessMove?
+        get() {
+            val idx = activeSnapshotIndex
+            return if (idx in 1..moveHistory.size) moveHistory[idx - 1] else null
+        }
+
+    val isReviewingHistory: Boolean
+        get() = reviewPly != null && reviewPly < sanHistory.size
+
+    val detectedOpeningLabel: String
+        get() {
+            if (sanHistory.isEmpty() || initialFen != ChessBoardState.INITIAL_FEN) return "Standard Starting Position"
+            val allOpenings = WhiteOpeningsData.openings + BlackOpeningsData.openings
+            var bestName: String? = null
+            var bestLen = 0
+            for (op in allOpenings) {
+                val line = op.moveSteps.map { it.san.trimEnd('+', '#') }
+                if (line.size <= sanHistory.size && line.size > bestLen) {
+                    val matches = line.indices.all { i -> line[i] == sanHistory[i].trimEnd('+', '#') }
+                    if (matches) {
+                        bestLen = line.size
+                        bestName = "${op.name} (${op.eco})"
+                    }
+                }
+            }
+            if (bestName != null) return bestName
+            val first = sanHistory.firstOrNull()?.trimEnd('+', '#')
+            val second = sanHistory.getOrNull(1)?.trimEnd('+', '#')
+            return when {
+                first == "e4" && second == "c5" -> "Sicilian Defense (B20)"
+                first == "e4" && second == "e6" -> "French Defense (C00)"
+                first == "e4" && second == "c6" -> "Caro-Kann Defense (B10)"
+                first == "e4" && second == "d5" -> "Scandinavian Defense (B01)"
+                first == "e4" && second == "e5" -> "King's Pawn Game (C20)"
+                first == "d4" && second == "d5" -> "Queen's Pawn Game (D00)"
+                first == "d4" && second == "Nf6" -> "Indian Defense (A45)"
+                first == "e4" -> "King's Pawn Opening"
+                first == "d4" -> "Queen's Pawn Opening"
+                first == "c4" -> "English Opening (A10)"
+                first == "Nf3" -> "Réti / King's Indian Attack"
+                else -> "Custom Opening Line"
+            }
+        }
+
     val lastMove: ChessMove? get() = moveHistory.lastOrNull()
 
     val selectedAnalyzedMove: AnalyzedMove?
@@ -81,8 +134,8 @@ data class PlayUiState(
         sanMoves = sanHistory,
         initialFen = initialFen,
         headers = mapOf(
-            "White" to if (!vsAiEnabled || playerColor == PieceColor.WHITE) "Student" else "Academy AI (${aiStyle.displayName})",
-            "Black" to if (!vsAiEnabled || playerColor == PieceColor.BLACK) "Student" else "Academy AI (${aiStyle.displayName})"
+            "White" to if (!vsAiEnabled || playerColor == PieceColor.WHITE) "Student" else "Coach Bot (${aiStyle.displayName})",
+            "Black" to if (!vsAiEnabled || playerColor == PieceColor.BLACK) "Student" else "Coach Bot (${aiStyle.displayName})"
         ),
         result = termination.resultString()
     )
@@ -195,7 +248,8 @@ class PlayViewModel(
                     evalMateInMoves = mateIn,
                     termination = term,
                     guidedWarning = guidedNote,
-                    pgnStatusMessage = null
+                    pgnStatusMessage = null,
+                    reviewPly = null
                 )
             }
 
@@ -235,7 +289,8 @@ class PlayViewModel(
                     evalScoreCpWhite = aiEval.scoreCpWhite,
                     evalMateInMoves = aiEval.mateInMoves,
                     termination = term,
-                    isAiThinking = false
+                    isAiThinking = false,
+                    reviewPly = null
                 )
             }
         }
@@ -262,9 +317,24 @@ class PlayViewModel(
                 stateSnapshots = newSnaps,
                 termination = ChessMoveGenerator.gameTermination(restored),
                 isAiThinking = false,
-                guidedWarning = null
+                guidedWarning = null,
+                reviewPly = null
             )
         }
+    }
+
+    fun jumpToReviewPly(ply: Int?) {
+        val total = _uiState.value.sanHistory.size
+        val target = ply?.coerceIn(0, total)
+        _uiState.update { it.copy(reviewPly = if (target == total) null else target) }
+    }
+
+    fun stepReviewPly(delta: Int) {
+        val cur = _uiState.value
+        if (cur.sanHistory.isEmpty()) return
+        val currentIdx = cur.activeSnapshotIndex
+        val next = (currentIdx + delta).coerceIn(0, cur.sanHistory.size)
+        _uiState.update { it.copy(reviewPly = if (next == cur.sanHistory.size) null else next) }
     }
 
     fun importFen(fen: String) {

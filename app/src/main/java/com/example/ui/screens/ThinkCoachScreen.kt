@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -51,6 +52,7 @@ import com.example.ui.components.AiProviderToggle
 import com.example.ui.components.GoldOutlinedButton
 import com.example.ui.components.GoldPrimaryButton
 import com.example.ui.components.InteractiveChessboard
+import com.example.ui.theme.BoardSizePreset
 import com.example.ui.theme.ChampagneGold
 import com.example.ui.theme.ChessBoardTheme
 import com.example.ui.theme.DeepGoldContainer
@@ -75,129 +77,196 @@ fun ThinkCoachScreen(
     onExerciseCompleted: () -> Unit,
     modifier: Modifier = Modifier,
     geminiConfigured: Boolean = true,
-    onOpenKeySettings: (() -> Unit)? = null
+    onOpenKeySettings: (() -> Unit)? = null,
+    boardSizePreset: BoardSizePreset = BoardSizePreset.MEDIUM
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val scenario = state.scenario
 
-    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+    BoxWithConstraints(modifier = modifier.fillMaxSize().testTag("think_coach_screen")) {
         val isWide = maxWidth >= 760.dp
 
-        LazyColumn(
-            modifier = Modifier.fillMaxSize().testTag("think_coach_screen"),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            item {
-                Column {
-                    Text("THINK BEFORE YOU MOVE", style = MaterialTheme.typography.labelMedium, color = MetallicGold)
-                    Text("7-Step Personal Chess Coach", style = MaterialTheme.typography.headlineSmall, color = IvoryText)
-                    Text(
-                        text = "Follow 7 quick questions before you move to build calm, Grandmaster-style calculation.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = WarmGrey
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    AiProviderToggle(
-                        selected = aiProvider,
-                        groqConfigured = groqConfigured,
-                        geminiConfigured = geminiConfigured,
-                        onSelect = onSelectAiProvider,
-                        onOpenKeySettings = onOpenKeySettings
+        if (isWide) {
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(18.dp)
+            ) {
+                BoxWithConstraints(
+                    modifier = Modifier.weight(0.85f).fillMaxHeight(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    val boardSize = minOf(
+                        maxWidth * 0.92f,
+                        (maxHeight - 96.dp),
+                        boardSizePreset.tabletMaxDp.dp
+                    ).coerceAtLeast(210.dp)
+                    ThinkBoardSection(
+                        state = state,
+                        boardTheme = boardTheme,
+                        viewModel = viewModel,
+                        aiProvider = aiProvider,
+                        onExerciseCompleted = onExerciseCompleted,
+                        boardModifier = Modifier.size(boardSize)
                     )
                 }
-            }
-
-            // 5 Training Mode Selector
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                LazyColumn(
+                    modifier = Modifier.weight(1.15f).fillMaxHeight(),
+                    contentPadding = PaddingValues(bottom = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    ThinkTrainingMode.entries.forEach { mode ->
-                        val selected = state.selectedMode == mode
-                        FilterChip(
-                            selected = selected,
-                            onClick = { viewModel.selectMode(mode) },
-                            modifier = Modifier.testTag("think_mode_${mode.name.lowercase()}"),
-                            label = { Text(mode.title) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = DeepGoldContainer,
-                                selectedLabelColor = ChampagneGold,
-                                containerColor = ElevatedGraphite,
-                                labelColor = WarmGrey
-                            ),
-                            border = FilterChipDefaults.filterChipBorder(
-                                enabled = true,
-                                selected = selected,
-                                borderColor = HairlineBorder,
-                                selectedBorderColor = MetallicGold
+                    item {
+                        Column {
+                            Text("THINK BEFORE YOU MOVE", style = MaterialTheme.typography.labelMedium, color = MetallicGold)
+                            Text("7-Step Personal Chess Coach", style = MaterialTheme.typography.headlineSmall, color = IvoryText)
+                            Text(
+                                text = "Follow 7 quick questions before you move to build calm, Grandmaster-style calculation.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = WarmGrey
                             )
+                            Spacer(Modifier.height(8.dp))
+                            AiProviderToggle(
+                                selected = aiProvider,
+                                groqConfigured = groqConfigured,
+                                geminiConfigured = geminiConfigured,
+                                onSelect = onSelectAiProvider,
+                                onOpenKeySettings = onOpenKeySettings
+                            )
+                        }
+                    }
+                    item {
+                        ThinkModeChips(state = state, viewModel = viewModel)
+                    }
+                    item {
+                        ThinkStepperRow(state = state, viewModel = viewModel)
+                    }
+                    item {
+                        ThinkStepCard(state, viewModel, aiProvider, onExerciseCompleted, onOpenKeySettings)
+                    }
+                }
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                item {
+                    Column {
+                        Text("THINK BEFORE YOU MOVE", style = MaterialTheme.typography.labelMedium, color = MetallicGold)
+                        Text("7-Step Personal Chess Coach", style = MaterialTheme.typography.headlineSmall, color = IvoryText)
+                        Text(
+                            text = "Follow 7 quick questions before you move to build calm, Grandmaster-style calculation.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = WarmGrey
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        AiProviderToggle(
+                            selected = aiProvider,
+                            groqConfigured = groqConfigured,
+                            geminiConfigured = geminiConfigured,
+                            onSelect = onSelectAiProvider,
+                            onOpenKeySettings = onOpenKeySettings
                         )
                     }
                 }
-            }
-
-            // Stepper Bar (Steps 1-7)
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    ThinkStep.entries.forEach { step ->
-                        val active = state.currentStep == step
-                        val done = step.ordinal < state.currentStep.ordinal
-                        Surface(
-                            onClick = { viewModel.goToStep(step) },
-                            shape = RoundedCornerShape(10.dp),
-                            color = when {
-                                active -> DeepGoldContainer
-                                done -> ElevatedGraphite
-                                else -> ElevatedGraphite.copy(alpha = 0.5f)
-                            },
-                            border = BorderStroke(
-                                1.dp,
-                                when {
-                                    active -> MetallicGold
-                                    done -> EvalBest.copy(alpha = 0.6f)
-                                    else -> HairlineBorder
-                                }
-                            )
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "${step.number}. ${step.title}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (active) ChampagneGold else if (done) EvalBest else WarmGrey
-                                )
-                            }
-                        }
+                item { ThinkModeChips(state = state, viewModel = viewModel) }
+                item { ThinkStepperRow(state = state, viewModel = viewModel) }
+                item {
+                    val portraitSize = minOf(
+                        maxWidth - 32.dp,
+                        maxHeight * 0.43f,
+                        boardSizePreset.portraitMaxDp.dp
+                    ).coerceAtLeast(200.dp)
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        ThinkBoardSection(
+                            state = state,
+                            boardTheme = boardTheme,
+                            viewModel = viewModel,
+                            aiProvider = aiProvider,
+                            onExerciseCompleted = onExerciseCompleted,
+                            boardModifier = Modifier.size(portraitSize)
+                        )
+                        ThinkStepCard(state, viewModel, aiProvider, onExerciseCompleted, onOpenKeySettings)
                     }
                 }
             }
+        }
+    }
+}
 
-            item {
-                if (isWide) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(16.dp),
-                        verticalAlignment = Alignment.Top
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            ThinkBoardSection(state, boardTheme, viewModel, aiProvider, onExerciseCompleted)
-                        }
-                        Column(modifier = Modifier.weight(1.1f)) {
-                            ThinkStepCard(state, viewModel, aiProvider, onExerciseCompleted, onOpenKeySettings)
-                        }
+@Composable
+private fun ThinkModeChips(
+    state: com.example.ui.viewmodel.ThinkCoachUiState,
+    viewModel: ThinkCoachViewModel
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        ThinkTrainingMode.entries.forEach { mode ->
+            val selected = state.selectedMode == mode
+            FilterChip(
+                selected = selected,
+                onClick = { viewModel.selectMode(mode) },
+                modifier = Modifier.testTag("think_mode_${mode.name.lowercase()}"),
+                label = { Text(mode.title) },
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = DeepGoldContainer,
+                    selectedLabelColor = ChampagneGold,
+                    containerColor = ElevatedGraphite,
+                    labelColor = WarmGrey
+                ),
+                border = FilterChipDefaults.filterChipBorder(
+                    enabled = true,
+                    selected = selected,
+                    borderColor = HairlineBorder,
+                    selectedBorderColor = MetallicGold
+                )
+            )
+        }
+    }
+}
+
+@Composable
+private fun ThinkStepperRow(
+    state: com.example.ui.viewmodel.ThinkCoachUiState,
+    viewModel: ThinkCoachViewModel
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        ThinkStep.entries.forEach { step ->
+            val active = state.currentStep == step
+            val done = step.ordinal < state.currentStep.ordinal
+            Surface(
+                onClick = { viewModel.goToStep(step) },
+                shape = RoundedCornerShape(10.dp),
+                color = when {
+                    active -> DeepGoldContainer
+                    done -> ElevatedGraphite
+                    else -> ElevatedGraphite.copy(alpha = 0.5f)
+                },
+                border = BorderStroke(
+                    1.dp,
+                    when {
+                        active -> MetallicGold
+                        done -> EvalBest.copy(alpha = 0.6f)
+                        else -> HairlineBorder
                     }
-                } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        ThinkBoardSection(state, boardTheme, viewModel, aiProvider, onExerciseCompleted)
-                        ThinkStepCard(state, viewModel, aiProvider, onExerciseCompleted, onOpenKeySettings)
-                    }
+                )
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "${step.number}. ${step.title}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (active) ChampagneGold else if (done) EvalBest else WarmGrey
+                    )
                 }
             }
         }
@@ -210,7 +279,8 @@ private fun ThinkBoardSection(
     boardTheme: ChessBoardTheme,
     viewModel: ThinkCoachViewModel,
     aiProvider: AiCoachProvider,
-    onExerciseCompleted: () -> Unit
+    onExerciseCompleted: () -> Unit,
+    boardModifier: Modifier = Modifier.fillMaxWidth().widthIn(max = 340.dp)
 ) {
     val boardInteractive = state.currentStep == ThinkStep.STEP_3_CANDIDATES ||
         state.currentStep == ThinkStep.STEP_6_SELECT_MOVE
@@ -227,7 +297,7 @@ private fun ThinkBoardSection(
                     else -> Unit
                 }
             },
-            modifier = Modifier.fillMaxWidth().widthIn(max = 440.dp)
+            modifier = boardModifier
         )
         Spacer(Modifier.height(6.dp))
         Text(

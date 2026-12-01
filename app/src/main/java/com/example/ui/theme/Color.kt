@@ -49,6 +49,17 @@ enum class ChessBoardTheme(
         coordinateColor = Color(0xFFD4AF37),
         frameColor = Color(0xFFD4AF37)
     ),
+    TOURNAMENT_GREEN(
+        displayName = "Tournament Green & Cream",
+        lightSquare = Color(0xFFEEEED2),
+        darkSquare = Color(0xFF769656),
+        selectedHighlight = Color(0x88F6F669),
+        lastMoveLight = Color(0x99F6F669),
+        lastMoveDark = Color(0x88BACA44),
+        checkHighlight = Color(0xAAE53E3E),
+        coordinateColor = Color(0xFF4B6435),
+        frameColor = Color(0xFF769656)
+    ),
     WALNUT_IVORY(
         displayName = "Classic Walnut & Ivory",
         lightSquare = Color(0xFFE8DCC4),
@@ -86,5 +97,27 @@ enum class ChessBoardTheme(
     companion object {
         fun fromStored(raw: String?): ChessBoardTheme =
             entries.firstOrNull { it.name == raw } ?: OBSIDIAN_GOLD
+    }
+}
+
+enum class BoardSizePreset(
+    val shortLabel: String,
+    val displayName: String,
+    val tabletMaxDp: Int,
+    val portraitMaxDp: Int
+) {
+    COMPACT("S", "Compact", 300, 270),
+    MEDIUM("M", "Balanced", 360, 310),
+    LARGE("L", "Large", 420, 360);
+
+    fun next(): BoardSizePreset = when (this) {
+        COMPACT -> MEDIUM
+        MEDIUM -> LARGE
+        LARGE -> COMPACT
+    }
+
+    companion object {
+        fun fromStored(raw: String?): BoardSizePreset =
+            entries.firstOrNull { it.name == raw } ?: MEDIUM
     }
 }

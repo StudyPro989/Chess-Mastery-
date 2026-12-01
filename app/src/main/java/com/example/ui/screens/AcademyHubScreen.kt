@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.LibraryBooks
@@ -52,19 +53,23 @@ fun AcademyHubScreen(
     val totalTopics = uiState.allTopics.size
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        val isWideTablet = maxWidth >= 880.dp
         LazyColumn(
             modifier = Modifier.fillMaxSize().testTag("academy_hub_screen"),
             contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
             item {
-                Text("CHESS MASTERY ACADEMY", style = MaterialTheme.typography.labelMedium, color = MetallicGold)
-                Text("Training Curriculum", style = MaterialTheme.typography.headlineMedium, color = IvoryText)
-                Text(
-                    "$completedTopics of $totalTopics core mastery topics verified",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = WarmGrey
-                )
+                Column(modifier = Modifier.widthIn(max = 1040.dp).fillMaxWidth()) {
+                    Text("CHESS MASTERY ACADEMY", style = MaterialTheme.typography.labelMedium, color = MetallicGold)
+                    Text("Training Curriculum", style = MaterialTheme.typography.headlineMedium, color = IvoryText)
+                    Text(
+                        "$completedTopics of $totalTopics core mastery topics verified",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = WarmGrey
+                    )
+                }
             }
 
             item {
@@ -75,76 +80,157 @@ fun AcademyHubScreen(
                     icon = Icons.Filled.AccountTree,
                     accent = true,
                     onClick = { onSelectModule(AcademySubModule.MIND_MAP) },
+                    modifier = Modifier.widthIn(max = 1040.dp).fillMaxWidth(),
                     tag = "hub_mind_map"
                 )
             }
 
-            item {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                    AcademyModuleCard(
-                        title = "Opening Explorer",
-                        subtitle = "16 White & Black systems, plans, traps & quizzes",
-                        badge = "16 REPERTOIRES",
-                        icon = Icons.Filled.Explore,
-                        onClick = { onSelectModule(AcademySubModule.OPENINGS) },
-                        modifier = Modifier.weight(1f),
-                        tag = "hub_openings"
-                    )
-                    AcademyModuleCard(
-                        title = "Tactical Trainer",
-                        subtitle = "Daily, timed & adaptive puzzles across 10 themes",
-                        badge = "${uiState.profile.puzzlesSolved} SOLVED",
-                        icon = Icons.Filled.Bolt,
-                        onClick = { onSelectModule(AcademySubModule.TACTICS) },
-                        modifier = Modifier.weight(1f),
-                        tag = "hub_tactics"
-                    )
+            if (isWideTablet) {
+                item {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.widthIn(max = 1040.dp).fillMaxWidth()
+                    ) {
+                        AcademyModuleCard(
+                            title = "Opening Explorer",
+                            subtitle = "16 White & Black systems, plans, traps & quizzes",
+                            badge = "16 REPERTOIRES",
+                            icon = Icons.Filled.Explore,
+                            onClick = { onSelectModule(AcademySubModule.OPENINGS) },
+                            modifier = Modifier.weight(1f),
+                            tag = "hub_openings"
+                        )
+                        AcademyModuleCard(
+                            title = "Tactical Trainer",
+                            subtitle = "Daily, timed & adaptive puzzles across 10 themes",
+                            badge = "${uiState.profile.puzzlesSolved} SOLVED",
+                            icon = Icons.Filled.Bolt,
+                            onClick = { onSelectModule(AcademySubModule.TACTICS) },
+                            modifier = Modifier.weight(1f),
+                            tag = "hub_tactics"
+                        )
+                        AcademyModuleCard(
+                            title = "Checkmate Academy",
+                            subtitle = "12 classic patterns, forced mates & defense drills",
+                            badge = "${uiState.profile.checkmatesSolved} MATES",
+                            icon = Icons.Filled.MilitaryTech,
+                            onClick = { onSelectModule(AcademySubModule.CHECKMATE) },
+                            modifier = Modifier.weight(1f),
+                            tag = "hub_checkmate"
+                        )
+                    }
                 }
-            }
-
-            item {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                    AcademyModuleCard(
-                        title = "Checkmate Academy",
-                        subtitle = "12 classic patterns, forced mates & defense drills",
-                        badge = "${uiState.profile.checkmatesSolved} MATES",
-                        icon = Icons.Filled.MilitaryTech,
-                        onClick = { onSelectModule(AcademySubModule.CHECKMATE) },
-                        modifier = Modifier.weight(1f),
-                        tag = "hub_checkmate"
-                    )
-                    AcademyModuleCard(
-                        title = "Endgame Mastery",
-                        subtitle = "Opposition, Lucena, Philidor & minor-piece drills",
-                        badge = "${uiState.profile.endgamesCompleted} DRILLS",
-                        icon = Icons.Filled.Flag,
-                        onClick = { onSelectModule(AcademySubModule.ENDGAME) },
-                        modifier = Modifier.weight(1f),
-                        tag = "hub_endgame"
-                    )
+                item {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.widthIn(max = 1040.dp).fillMaxWidth()
+                    ) {
+                        AcademyModuleCard(
+                            title = "Endgame Mastery",
+                            subtitle = "Opposition, Lucena, Philidor & minor-piece drills",
+                            badge = "${uiState.profile.endgamesCompleted} DRILLS",
+                            icon = Icons.Filled.Flag,
+                            onClick = { onSelectModule(AcademySubModule.ENDGAME) },
+                            modifier = Modifier.weight(1f),
+                            tag = "hub_endgame"
+                        )
+                        AcademyModuleCard(
+                            title = "10-Phase Roadmap",
+                            subtitle = "Structured progression unlocked by real exercises",
+                            badge = "PHASES 1–10",
+                            icon = Icons.Filled.Route,
+                            onClick = { onSelectModule(AcademySubModule.ROADMAP) },
+                            modifier = Modifier.weight(1f),
+                            tag = "hub_roadmap"
+                        )
+                        AcademyModuleCard(
+                            title = "Knowledge Library",
+                            subtitle = "Searchable concepts with live interactive drills",
+                            badge = "CONCEPTS",
+                            icon = Icons.AutoMirrored.Filled.MenuBook,
+                            onClick = { onSelectModule(AcademySubModule.LIBRARY) },
+                            modifier = Modifier.weight(1f),
+                            tag = "hub_library"
+                        )
+                    }
                 }
-            }
+            } else {
+                item {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.widthIn(max = 1040.dp).fillMaxWidth()
+                    ) {
+                        AcademyModuleCard(
+                            title = "Opening Explorer",
+                            subtitle = "16 White & Black systems, plans, traps & quizzes",
+                            badge = "16 REPERTOIRES",
+                            icon = Icons.Filled.Explore,
+                            onClick = { onSelectModule(AcademySubModule.OPENINGS) },
+                            modifier = Modifier.weight(1f),
+                            tag = "hub_openings"
+                        )
+                        AcademyModuleCard(
+                            title = "Tactical Trainer",
+                            subtitle = "Daily, timed & adaptive puzzles across 10 themes",
+                            badge = "${uiState.profile.puzzlesSolved} SOLVED",
+                            icon = Icons.Filled.Bolt,
+                            onClick = { onSelectModule(AcademySubModule.TACTICS) },
+                            modifier = Modifier.weight(1f),
+                            tag = "hub_tactics"
+                        )
+                    }
+                }
 
-            item {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                    AcademyModuleCard(
-                        title = "10-Phase Roadmap",
-                        subtitle = "Structured progression unlocked by real exercises",
-                        badge = "PHASES 1–10",
-                        icon = Icons.Filled.Route,
-                        onClick = { onSelectModule(AcademySubModule.ROADMAP) },
-                        modifier = Modifier.weight(1f),
-                        tag = "hub_roadmap"
-                    )
-                    AcademyModuleCard(
-                        title = "Knowledge Library",
-                        subtitle = "Searchable concepts with live interactive drills",
-                        badge = "CONCEPTS",
-                        icon = Icons.AutoMirrored.Filled.MenuBook,
-                        onClick = { onSelectModule(AcademySubModule.LIBRARY) },
-                        modifier = Modifier.weight(1f),
-                        tag = "hub_library"
-                    )
+                item {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.widthIn(max = 1040.dp).fillMaxWidth()
+                    ) {
+                        AcademyModuleCard(
+                            title = "Checkmate Academy",
+                            subtitle = "12 classic patterns, forced mates & defense drills",
+                            badge = "${uiState.profile.checkmatesSolved} MATES",
+                            icon = Icons.Filled.MilitaryTech,
+                            onClick = { onSelectModule(AcademySubModule.CHECKMATE) },
+                            modifier = Modifier.weight(1f),
+                            tag = "hub_checkmate"
+                        )
+                        AcademyModuleCard(
+                            title = "Endgame Mastery",
+                            subtitle = "Opposition, Lucena, Philidor & minor-piece drills",
+                            badge = "${uiState.profile.endgamesCompleted} DRILLS",
+                            icon = Icons.Filled.Flag,
+                            onClick = { onSelectModule(AcademySubModule.ENDGAME) },
+                            modifier = Modifier.weight(1f),
+                            tag = "hub_endgame"
+                        )
+                    }
+                }
+
+                item {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.widthIn(max = 1040.dp).fillMaxWidth()
+                    ) {
+                        AcademyModuleCard(
+                            title = "10-Phase Roadmap",
+                            subtitle = "Structured progression unlocked by real exercises",
+                            badge = "PHASES 1–10",
+                            icon = Icons.Filled.Route,
+                            onClick = { onSelectModule(AcademySubModule.ROADMAP) },
+                            modifier = Modifier.weight(1f),
+                            tag = "hub_roadmap"
+                        )
+                        AcademyModuleCard(
+                            title = "Knowledge Library",
+                            subtitle = "Searchable concepts with live interactive drills",
+                            badge = "CONCEPTS",
+                            icon = Icons.AutoMirrored.Filled.MenuBook,
+                            onClick = { onSelectModule(AcademySubModule.LIBRARY) },
+                            modifier = Modifier.weight(1f),
+                            tag = "hub_library"
+                        )
+                    }
                 }
             }
         }

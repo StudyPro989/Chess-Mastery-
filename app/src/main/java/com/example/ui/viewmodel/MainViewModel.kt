@@ -19,6 +19,7 @@ import com.example.data.LessonStatus
 import com.example.data.PuzzleAttempt
 import com.example.data.SavedGame
 import com.example.data.UserProfile
+import com.example.ui.theme.BoardSizePreset
 import com.example.ui.theme.ChessBoardTheme
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -38,9 +39,17 @@ data class AcademyUiState(
     val puzzleAttempts: List<PuzzleAttempt> = emptyList(),
     val savedGames: List<SavedGame> = emptyList(),
     val boardTheme: ChessBoardTheme = ChessBoardTheme.OBSIDIAN_GOLD,
+    val boardSizePreset: BoardSizePreset = BoardSizePreset.MEDIUM,
     val aiProvider: AiCoachProvider = AiCoachProvider.GEMINI,
     val groqConfigured: Boolean = false,
     val geminiConfigured: Boolean = true,
+    val selectedGroqModel: String = "llama-3.3-70b-versatile",
+    val selectedGeminiModel: String = "gemini-2.5-flash",
+    val loadedGroqModels: List<String> = emptyList(),
+    val loadedGeminiModels: List<String> = emptyList(),
+    val isLoadingGroqModels: Boolean = false,
+    val isLoadingGeminiModels: Boolean = false,
+    val modelLoadMessage: String? = null,
     val errorMessage: String? = null,
     val statusBanner: String? = null
 ) {
@@ -123,8 +132,13 @@ class MainViewModel(
 
     private val _uiState = MutableStateFlow(
         AcademyUiState(
+            boardSizePreset = BoardSizePreset.fromStored(aiCoachService.getBoardSizePresetName()),
             groqConfigured = aiCoachService.isGroqConfigured(),
-            geminiConfigured = aiCoachService.isGeminiAvailable()
+            geminiConfigured = aiCoachService.isGeminiAvailable(),
+            selectedGroqModel = aiCoachService.getSelectedGroqModel(),
+            selectedGeminiModel = aiCoachService.getSelectedGeminiModel(),
+            loadedGroqModels = aiCoachService.getLoadedGroqModels(),
+            loadedGeminiModels = aiCoachService.getLoadedGeminiModels()
         )
     )
     val uiState: StateFlow<AcademyUiState> = _uiState.asStateFlow()
@@ -199,6 +213,15 @@ class MainViewModel(
         }
     }
 
+    fun setBoardSizePreset(preset: BoardSizePreset) {
+        aiCoachService.setBoardSizePresetName(preset.name)
+        _uiState.update { it.copy(boardSizePreset = preset) }
+    }
+
+    fun cycleBoardSizePreset() {
+        setBoardSizePreset(_uiState.value.boardSizePreset.next())
+    }
+
     fun setAiProvider(provider: AiCoachProvider) {
         _uiState.update { it.copy(aiProvider = provider) }
         viewModelScope.launch {
@@ -216,9 +239,77 @@ class MainViewModel(
             it.copy(
                 groqConfigured = aiCoachService.isGroqConfigured(),
                 geminiConfigured = aiCoachService.isGeminiAvailable(),
-                statusBanner = "AI coach keys updated on device."
+                selectedGroqModel = aiCoachService.getSelectedGroqModel(),
+                selectedGeminiModel = aiCoachService.getSelectedGeminiModel(),
+                statusBanner = "AI coach keys & model settings saved."
             )
         }
+    }
+
+    fun selectAiModel(provider: AiCoachProvider, modelId: String) {
+        aiCoachService.setSelectedModel(provider, modelId)
+        _uiState.update {
+            when (provider) {
+                AiCoachProvider.GROQ -> it.copy(
+                    selectedGroqModel = modelId,
+                    modelLoadMessage = "Active Groq model: $modelId"
+                )
+                AiCoachProvider.GEMINI -> it.copy(
+                    selectedGeminiModel = modelId,
+                    modelLoadMessage = "Active Gemini model: $modelId"
+                )
+            }
+        }
+    }
+
+    fun loadModelsForProvider(provider: AiCoachProvider, apiKeyInput: String? = null) {
+        _uiState.update {
+            when (provider) {
+                AiCoachProvider.GROQ -> it.copy(isLoadingGroqModels = true, modelLoadMessage = null)
+                AiCoachProvider.GEMINI -> it.copy(isLoadingGeminiModels = true, modelLoadMessage = null)
+            }
+        }
+        viewModelScope.launch {
+            val result = aiCoachService.loadAvailableModels(provider, apiKeyInput)
+            result.fold(
+                onSuccess = { models ->
+                    _uiState.update {
+                        when (provider) {
+                            AiCoachProvider.GROQ -> it.copy(
+                                isLoadingGroqModels = false,
+                                loadedGroqModels = models,
+                                selectedGroqModel = aiCoachService.getSelectedGroqModel(),
+                                modelLoadMessage = "Loaded ${models.size} Groq models."
+                            )
+                            AiCoachProvider.GEMINI -> it.copy(
+                                isLoadingGeminiModels = false,
+                                loadedGeminiModels = models,
+                                selectedGeminiModel = aiCoachService.getSelectedGeminiModel(),
+                                modelLoadMessage = "Loaded ${models.size} Gemini models."
+                            )
+                        }
+                    }
+                },
+                onFailure = { err ->
+                    _uiState.update {
+                        when (provider) {
+                            AiCoachProvider.GROQ -> it.copy(
+                                isLoadingGroqModels = false,
+                                modelLoadMessage = err.localizedMessage ?: "Failed to load Groq models."
+                            )
+                            AiCoachProvider.GEMINI -> it.copy(
+                                isLoadingGeminiModels = false,
+                                modelLoadMessage = err.localizedMessage ?: "Failed to load Gemini models."
+                            )
+                        }
+                    }
+                }
+            )
+        }
+    }
+
+    fun clearModelLoadMessage() {
+        _uiState.update { it.copy(modelLoadMessage = null) }
     }
 
     fun setDailyTargetMinutes(minutes: Int) {

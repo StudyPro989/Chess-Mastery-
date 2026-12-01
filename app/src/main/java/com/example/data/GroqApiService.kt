@@ -81,6 +81,51 @@ object GroqClient {
     }
 }
 
+object GroqModelsClient {
+    fun fetchModels(apiKey: String): Result<List<String>> {
+        val key = apiKey.trim()
+        if (key.isBlank()) {
+            return Result.failure(IllegalArgumentException("Enter your Groq API key first to load models."))
+        }
+        return runCatching {
+            val request = Request.Builder()
+                .url("https://api.groq.com/openai/v1/models")
+                .addHeader("Authorization", "Bearer $key")
+                .get()
+                .build()
+            GroqClient.okHttp.newCall(request).execute().use { response ->
+                val raw = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    val apiMsg = runCatching {
+                        JSONObject(raw).optJSONObject("error")?.optString("message")
+                    }.getOrNull()
+                    error(apiMsg?.takeIf { it.isNotBlank() } ?: "Groq HTTP ${response.code}")
+                }
+                val data = JSONObject(raw).optJSONArray("data") ?: JSONArray()
+                val ids = mutableListOf<String>()
+                for (i in 0 until data.length()) {
+                    val item = data.optJSONObject(i) ?: continue
+                    val id = item.optString("id").trim()
+                    val lower = id.lowercase()
+                    if (id.isNotBlank() &&
+                        !lower.contains("whisper") &&
+                        !lower.contains("tts") &&
+                        !lower.contains("guard")
+                    ) {
+                        ids.add(id)
+                    }
+                }
+                if (ids.isEmpty()) error("No text models returned by Groq.")
+                ids.sortedWith(
+                    compareByDescending<String> { it.contains("70b") }
+                        .thenByDescending { it.contains("llama-3.3") || it.contains("qwen") }
+                        .thenBy { it }
+                )
+            }
+        }
+    }
+}
+
 /**
  * Fallback REST client used only when running a standalone build without Firebase
  * (e.g. a GitHub-compiled APK without google-services.json) and the user provides
@@ -88,8 +133,64 @@ object GroqClient {
  */
 object GeminiDirectRestClient {
     private val jsonMedia = "application/json; charset=utf-8".toMediaType()
+    const val DEFAULT_MODEL = "gemini-2.5-flash"
 
-    fun generateContent(apiKey: String, prompt: String, expectJson: Boolean): String {
+    fun fetchModels(apiKey: String): Result<List<String>> {
+        val key = apiKey.trim()
+        if (key.isBlank()) {
+            return Result.failure(IllegalArgumentException("Enter your Gemini API key first to load models."))
+        }
+        return runCatching {
+            val request = Request.Builder()
+                .url("https://generativelanguage.googleapis.com/v1beta/models?key=$key")
+                .get()
+                .build()
+            GroqClient.okHttp.newCall(request).execute().use { response ->
+                val raw = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    val apiMsg = runCatching {
+                        JSONObject(raw).optJSONObject("error")?.optString("message")
+                    }.getOrNull()
+                    error(apiMsg?.takeIf { it.isNotBlank() } ?: "Gemini HTTP ${response.code}")
+                }
+                val models = JSONObject(raw).optJSONArray("models") ?: JSONArray()
+                val ids = mutableListOf<String>()
+                for (i in 0 until models.length()) {
+                    val item = models.optJSONObject(i) ?: continue
+                    val methods = item.optJSONArray("supportedGenerationMethods")
+                    var supportsGenerate = false
+                    if (methods != null) {
+                        for (j in 0 until methods.length()) {
+                            if (methods.optString(j) == "generateContent") {
+                                supportsGenerate = true
+                                break
+                            }
+                        }
+                    }
+                    val cleanName = item.optString("name").removePrefix("models/").trim()
+                    if (supportsGenerate && cleanName.contains("gemini") &&
+                        !cleanName.contains("embedding") && !cleanName.contains("imagen")
+                    ) {
+                        ids.add(cleanName)
+                    }
+                }
+                if (ids.isEmpty()) error("No generative Gemini models found for this key.")
+                ids.sortedWith(
+                    compareByDescending<String> { it.contains("2.5-flash") || it.contains("3.") }
+                        .thenByDescending { it.contains("flash") }
+                        .thenBy { it }
+                )
+            }
+        }
+    }
+
+    fun generateContent(
+        apiKey: String,
+        prompt: String,
+        expectJson: Boolean,
+        modelName: String = DEFAULT_MODEL
+    ): String {
+        val resolvedModel = modelName.trim().removePrefix("models/").ifBlank { DEFAULT_MODEL }
         val bodyJson = JSONObject().apply {
             put(
                 "contents",
@@ -107,7 +208,7 @@ object GeminiDirectRestClient {
                 )
             }
         }
-        val url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey.trim()}"
+        val url = "https://generativelanguage.googleapis.com/v1beta/models/$resolvedModel:generateContent?key=${apiKey.trim()}"
         val request = Request.Builder()
             .url(url)
             .post(bodyJson.toString().toRequestBody(jsonMedia))

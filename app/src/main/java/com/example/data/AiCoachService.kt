@@ -38,10 +38,6 @@ class AiCoachService(context: Context? = null) {
         ?.applicationContext
         ?.getSharedPreferences("chess_mastery_ai_keys", Context.MODE_PRIVATE)
 
-    private val geminiGeneralModel by lazy {
-        Firebase.ai.generativeModel(modelName = "gemini-3.8-flash")
-    }
-
     private val thinkFeedbackSchema = Schema.obj(
         properties = mapOf(
             "whyMoveGoodOrBad" to Schema.string("Clear strategic evaluation of the player's selected move"),
@@ -52,16 +48,6 @@ class AiCoachService(context: Context? = null) {
         )
     )
 
-    private val geminiThinkModel by lazy {
-        Firebase.ai.generativeModel(
-            modelName = "gemini-3.8-flash",
-            generationConfig = generationConfig {
-                responseMimeType = "application/json"
-                responseSchema = thinkFeedbackSchema
-            }
-        )
-    }
-
     private val analysisReviewSchema = Schema.obj(
         properties = mapOf(
             "yourMoveNote" to Schema.string("Coaching feedback on the played move"),
@@ -69,16 +55,6 @@ class AiCoachService(context: Context? = null) {
             "whyItMatters" to Schema.string("Difference in piece activity, king safety, and strategic plans")
         )
     )
-
-    private val geminiAnalysisModel by lazy {
-        Firebase.ai.generativeModel(
-            modelName = "gemini-3.8-flash",
-            generationConfig = generationConfig {
-                responseMimeType = "application/json"
-                responseSchema = analysisReviewSchema
-            }
-        )
-    }
 
     fun getGroqApiKey(): String {
         val saved = prefs?.getString(KEY_GROQ, null)?.trim().orEmpty()
@@ -97,6 +73,94 @@ class AiCoachService(context: Context? = null) {
         if (gq.isEmpty()) editor.remove(KEY_GROQ) else editor.putString(KEY_GROQ, gq)
         if (gm.isEmpty()) editor.remove(KEY_GEMINI) else editor.putString(KEY_GEMINI, gm)
         editor.apply()
+    }
+
+    fun getSelectedGroqModel(): String =
+        prefs?.getString(KEY_GROQ_MODEL, null)?.trim().takeUnless { it.isNullOrBlank() }
+            ?: DEFAULT_GROQ_MODEL
+
+    fun getSelectedGeminiModel(): String =
+        prefs?.getString(KEY_GEMINI_MODEL, null)?.trim().takeUnless { it.isNullOrBlank() }
+            ?: if (getGeminiApiKey().isNotBlank() && !isFirebaseReady()) GeminiDirectRestClient.DEFAULT_MODEL else DEFAULT_FIREBASE_GEMINI_MODEL
+
+    fun setSelectedModel(provider: AiCoachProvider, modelId: String) {
+        val clean = modelId.trim()
+        if (clean.isBlank()) return
+        val editor = prefs?.edit() ?: return
+        when (provider) {
+            AiCoachProvider.GROQ -> editor.putString(KEY_GROQ_MODEL, clean)
+            AiCoachProvider.GEMINI -> editor.putString(KEY_GEMINI_MODEL, clean)
+        }
+        editor.apply()
+    }
+
+    fun getLoadedGroqModels(): List<String> =
+        prefs?.getString(KEY_GROQ_MODELS_LIST, null)
+            ?.split("\n")
+            ?.map { it.trim() }
+            ?.filter { it.isNotBlank() }
+            ?.takeIf { it.isNotEmpty() }
+            ?: DEFAULT_GROQ_MODELS
+
+    fun getLoadedGeminiModels(): List<String> =
+        prefs?.getString(KEY_GEMINI_MODELS_LIST, null)
+            ?.split("\n")
+            ?.map { it.trim() }
+            ?.filter { it.isNotBlank() }
+            ?.takeIf { it.isNotEmpty() }
+            ?: DEFAULT_GEMINI_MODELS
+
+    private fun saveLoadedModels(provider: AiCoachProvider, models: List<String>) {
+        val editor = prefs?.edit() ?: return
+        val key = if (provider == AiCoachProvider.GROQ) KEY_GROQ_MODELS_LIST else KEY_GEMINI_MODELS_LIST
+        editor.putString(key, models.distinct().joinToString("\n")).apply()
+    }
+
+    fun getBoardSizePresetName(): String =
+        prefs?.getString(KEY_BOARD_SIZE_PRESET, null)?.trim().takeUnless { it.isNullOrBlank() } ?: "MEDIUM"
+
+    fun setBoardSizePresetName(name: String) {
+        prefs?.edit()?.putString(KEY_BOARD_SIZE_PRESET, name)?.apply()
+    }
+
+    suspend fun loadAvailableModels(
+        provider: AiCoachProvider,
+        apiKeyInput: String? = null
+    ): Result<List<String>> = withContext(Dispatchers.IO) {
+        when (provider) {
+            AiCoachProvider.GROQ -> {
+                val key = apiKeyInput?.trim()?.takeIf { it.isNotBlank() } ?: getGroqApiKey()
+                val res = GroqModelsClient.fetchModels(key)
+                res.onSuccess { list ->
+                    saveLoadedModels(AiCoachProvider.GROQ, list)
+                    if (getSelectedGroqModel() !in list && list.isNotEmpty()) {
+                        setSelectedModel(AiCoachProvider.GROQ, list.first())
+                    }
+                }
+                res
+            }
+            AiCoachProvider.GEMINI -> {
+                val key = apiKeyInput?.trim()?.takeIf { it.isNotBlank() } ?: getGeminiApiKey()
+                if (key.isNotBlank()) {
+                    val res = GeminiDirectRestClient.fetchModels(key)
+                    res.onSuccess { list ->
+                        saveLoadedModels(AiCoachProvider.GEMINI, list)
+                        if (getSelectedGeminiModel() !in list && list.isNotEmpty()) {
+                            setSelectedModel(AiCoachProvider.GEMINI, list.first())
+                        }
+                    }
+                    res
+                } else if (isFirebaseReady()) {
+                    val firebaseModels = DEFAULT_GEMINI_MODELS
+                    saveLoadedModels(AiCoachProvider.GEMINI, firebaseModels)
+                    Result.success(firebaseModels)
+                } else {
+                    Result.failure(
+                        IllegalArgumentException("Enter your Gemini API key first to load models.")
+                    )
+                }
+            }
+        }
     }
 
     fun isGroqConfigured(): Boolean = getGroqApiKey().isNotBlank()
@@ -133,12 +197,24 @@ class AiCoachService(context: Context? = null) {
     private suspend fun callGeminiTextOrFallback(
         prompt: String,
         expectJson: Boolean,
-        firebaseCall: suspend () -> String?
+        schema: Schema? = null
     ): String {
         val manualKey = getGeminiApiKey()
+        val selectedModel = getSelectedGeminiModel()
         if (isFirebaseReady()) {
             try {
-                val text = firebaseCall()
+                val model = if (expectJson && schema != null) {
+                    Firebase.ai.generativeModel(
+                        modelName = selectedModel,
+                        generationConfig = generationConfig {
+                            responseMimeType = "application/json"
+                            responseSchema = schema
+                        }
+                    )
+                } else {
+                    Firebase.ai.generativeModel(modelName = selectedModel)
+                }
+                val text = model.generateContent(prompt).text
                 if (!text.isNullOrBlank()) return text
                 error("Gemini returned an empty response.")
             } catch (e: CancellationException) {
@@ -147,7 +223,7 @@ class AiCoachService(context: Context? = null) {
                 if (manualKey.isNotBlank()) {
                     Log.w(TAG, "Firebase AI Logic failed, falling back to user Gemini key: ${e.message}")
                     return withContext(Dispatchers.IO) {
-                        GeminiDirectRestClient.generateContent(manualKey, prompt, expectJson)
+                        GeminiDirectRestClient.generateContent(manualKey, prompt, expectJson, selectedModel)
                     }
                 }
                 throw e
@@ -155,11 +231,11 @@ class AiCoachService(context: Context? = null) {
         }
         if (manualKey.isNotBlank()) {
             return withContext(Dispatchers.IO) {
-                GeminiDirectRestClient.generateContent(manualKey, prompt, expectJson)
+                GeminiDirectRestClient.generateContent(manualKey, prompt, expectJson, selectedModel)
             }
         }
         throw IllegalStateException(
-            "Gemini requires Firebase (google-services.json) or a Gemini API key. Tap 'AI Keys' to add your Gemini or Groq key."
+            "Gemini requires Firebase (google-services.json) or a Gemini API key. Tap 'Keys & Models' to add your key."
         )
     }
 
@@ -191,17 +267,16 @@ class AiCoachService(context: Context? = null) {
                     withTimeout(60_000L) {
                         callGeminiTextOrFallback(
                             prompt = "$prompt\nReturn valid JSON with keys: whyMoveGoodOrBad, bestAlternativeExplanation, missedIdea, opponentCounterplay, patternRecognitionTip.",
-                            expectJson = true
-                        ) {
-                            geminiThinkModel.generateContent(prompt).text
-                        }
+                            expectJson = true,
+                            schema = thinkFeedbackSchema
+                        )
                     }
                 }
                 AiCoachProvider.GROQ -> {
                     val groqKey = getGroqApiKey()
                     if (groqKey.isBlank()) {
                         return Result.failure(
-                            IllegalStateException("Groq API key not set. Tap 'AI Keys' to paste your Groq key.")
+                            IllegalStateException("Groq API key not set. Tap 'Keys & Models' to paste your Groq key.")
                         )
                     }
                     val groqPrompt = "$prompt\nRespond strictly in valid JSON with keys: whyMoveGoodOrBad, bestAlternativeExplanation, missedIdea, opponentCounterplay, patternRecognitionTip."
@@ -209,6 +284,7 @@ class AiCoachService(context: Context? = null) {
                         GroqClient.api.createChatCompletion(
                             authorization = "Bearer $groqKey",
                             request = GroqChatRequest(
+                                model = getSelectedGroqModel(),
                                 messages = listOf(
                                     GroqMessage("system", "You are an elite chess coach. Output strict JSON only."),
                                     GroqMessage("user", groqPrompt)
@@ -262,23 +338,23 @@ class AiCoachService(context: Context? = null) {
                     withTimeout(60_000L) {
                         callGeminiTextOrFallback(
                             prompt = prompt,
-                            expectJson = true
-                        ) {
-                            geminiAnalysisModel.generateContent(prompt).text
-                        }
+                            expectJson = true,
+                            schema = analysisReviewSchema
+                        )
                     }
                 }
                 AiCoachProvider.GROQ -> {
                     val groqKey = getGroqApiKey()
                     if (groqKey.isBlank()) {
                         return Result.failure(
-                            IllegalStateException("Groq API key not set. Tap 'AI Keys' to paste your Groq key.")
+                            IllegalStateException("Groq API key not set. Tap 'Keys & Models' to paste your Groq key.")
                         )
                     }
                     val res = withTimeout(45_000L) {
                         GroqClient.api.createChatCompletion(
                             authorization = "Bearer $groqKey",
                             request = GroqChatRequest(
+                                model = getSelectedGroqModel(),
                                 messages = listOf(
                                     GroqMessage("system", "Return strict JSON with keys: yourMoveNote, alternativeNote, whyItMatters."),
                                     GroqMessage("user", prompt)
@@ -325,22 +401,21 @@ class AiCoachService(context: Context? = null) {
                         callGeminiTextOrFallback(
                             prompt = prompt,
                             expectJson = false
-                        ) {
-                            geminiGeneralModel.generateContent(prompt).text
-                        }
+                        )
                     }
                 }
                 AiCoachProvider.GROQ -> {
                     val groqKey = getGroqApiKey()
                     if (groqKey.isBlank()) {
                         return Result.failure(
-                            IllegalStateException("Groq API key not set. Tap 'AI Keys' to paste your Groq key.")
+                            IllegalStateException("Groq API key not set. Tap 'Keys & Models' to paste your Groq key.")
                         )
                     }
                     val res = withTimeout(45_000L) {
                         GroqClient.api.createChatCompletion(
                             authorization = "Bearer $groqKey",
                             request = GroqChatRequest(
+                                model = getSelectedGroqModel(),
                                 messages = listOf(
                                     GroqMessage("system", "You are a concise, insightful grandmaster chess coach."),
                                     GroqMessage("user", prompt)
@@ -367,5 +442,24 @@ class AiCoachService(context: Context? = null) {
         const val TAG = "AiCoachService"
         const val KEY_GROQ = "groq_api_key"
         const val KEY_GEMINI = "gemini_api_key"
+        const val KEY_GROQ_MODEL = "selected_groq_model"
+        const val KEY_GEMINI_MODEL = "selected_gemini_model"
+        const val KEY_GROQ_MODELS_LIST = "loaded_groq_models"
+        const val KEY_GEMINI_MODELS_LIST = "loaded_gemini_models"
+        const val KEY_BOARD_SIZE_PRESET = "board_size_preset"
+
+        const val DEFAULT_GROQ_MODEL = "llama-3.3-70b-versatile"
+        const val DEFAULT_FIREBASE_GEMINI_MODEL = "gemini-3.8-flash"
+
+        val DEFAULT_GROQ_MODELS = listOf(
+            "llama-3.3-70b-versatile",
+            "llama-3.1-8b-instant",
+            "qwen/qwen3-32b"
+        )
+        val DEFAULT_GEMINI_MODELS = listOf(
+            "gemini-2.5-flash",
+            "gemini-2.5-pro",
+            "gemini-3.8-flash"
+        )
     }
 }

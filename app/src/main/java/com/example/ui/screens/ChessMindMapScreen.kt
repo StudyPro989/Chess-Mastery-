@@ -1,6 +1,10 @@
 package com.example.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateOffsetAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -111,6 +115,7 @@ fun ChessMindMapScreen(
     var zoom by remember { mutableFloatStateOf(1f) }
     var panOffset by remember { mutableStateOf(Offset.Zero) }
     var nodeOffsets by remember { mutableStateOf<Map<String, Offset>>(emptyMap()) }
+    var activeDragKey by remember { mutableStateOf<String?>(null) }
     val latestZoom by rememberUpdatedState(zoom)
 
     fun moveNode(key: String, dragDeltaPx: Offset) {
@@ -204,27 +209,69 @@ fun ChessMindMapScreen(
                     val canvasWidthPx = with(density) { maxWidth.toPx() }
                     val canvasHeightPx = with(density) { maxHeight.toPx() }
                     val baseCenterPx = Offset(canvasWidthPx / 2f, canvasHeightPx / 2f)
-                    val hubCenter = baseCenterPx + (nodeOffsets["CENTER"] ?: Offset.Zero)
+
+                    val nodeMotionSpec = spring<Offset>(dampingRatio = 0.84f, stiffness = 420f)
+                    val animatedZoom by animateFloatAsState(
+                        targetValue = zoom,
+                        animationSpec = spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow),
+                        label = "mindmap_zoom"
+                    )
+                    val animatedPan by animateOffsetAsState(
+                        targetValue = panOffset,
+                        animationSpec = spring(dampingRatio = 0.86f, stiffness = 460f),
+                        label = "mindmap_pan"
+                    )
+                    val animatedHubDrag by animateOffsetAsState(
+                        targetValue = nodeOffsets["CENTER"] ?: Offset.Zero,
+                        animationSpec = nodeMotionSpec,
+                        label = "drag_center"
+                    )
+                    val animatedBranchDrags = branches.associate { branch ->
+                        val key = "BRANCH_${branch.id}"
+                        key to animateOffsetAsState(
+                            targetValue = nodeOffsets[key] ?: Offset.Zero,
+                            animationSpec = nodeMotionSpec,
+                            label = "drag_$key"
+                        ).value
+                    }
+                    val animatedTopicDrags = branches.flatMap { it.topics }.associate { topic ->
+                        val key = "TOPIC_${topic.id}"
+                        key to animateOffsetAsState(
+                            targetValue = nodeOffsets[key] ?: Offset.Zero,
+                            animationSpec = nodeMotionSpec,
+                            label = "drag_$key"
+                        ).value
+                    }
+                    val branchExpandFactors = branches.associate { branch ->
+                        branch.id to animateFloatAsState(
+                            targetValue = if (branch.id in expandedBranchIds) 1f else 0f,
+                            animationSpec = spring(dampingRatio = 0.82f, stiffness = 340f),
+                            label = "expand_${branch.id}"
+                        ).value
+                    }
+
+                    val hubCenter = baseCenterPx + animatedHubDrag
                     val radiusPx = minOf(canvasWidthPx, canvasHeightPx) * 0.34f
 
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
                             .graphicsLayer(
-                                scaleX = zoom,
-                                scaleY = zoom,
-                                translationX = panOffset.x,
-                                translationY = panOffset.y
+                                scaleX = animatedZoom,
+                                scaleY = animatedZoom,
+                                translationX = animatedPan.x,
+                                translationY = animatedPan.y
                             )
                     ) {
-                        // Draw Gold Branch Connections following live dragged positions
+                        // Draw Gold Branch Connections following smoothly animated node positions
                         Canvas(modifier = Modifier.fillMaxSize()) {
                             branches.forEachIndexed { idx, branch ->
                                 val angle = (idx.toFloat() / branches.size.toFloat()) * 2f * PI.toFloat() - (PI.toFloat() / 2f)
-                                val branchDrag = nodeOffsets["BRANCH_${branch.id}"] ?: Offset.Zero
+                                val branchDrag = animatedBranchDrags["BRANCH_${branch.id}"] ?: Offset.Zero
                                 val bx = baseCenterPx.x + radiusPx * cos(angle) + branchDrag.x
                                 val by = baseCenterPx.y + radiusPx * sin(angle) + branchDrag.y
                                 val isExpanded = branch.id in expandedBranchIds
+                                val expandFactor = branchExpandFactors[branch.id] ?: 0f
 
                                 val branchPath = Path().apply {
                                     moveTo(hubCenter.x, hubCenter.y)
@@ -238,19 +285,21 @@ fun ChessMindMapScreen(
                                     style = Stroke(width = if (isExpanded) 4f else 2.5f, cap = StrokeCap.Round)
                                 )
 
-                                if (isExpanded) {
+                                if (expandFactor > 0.02f) {
                                     val topicCount = branch.topics.size
                                     val subRadius = radiusPx * 0.44f
                                     branch.topics.forEachIndexed { tIdx, topic ->
                                         val spread = 0.85f
                                         val subAngle = angle + ((tIdx - (topicCount - 1) / 2f) * (spread / maxOf(1, topicCount - 1)))
-                                        val topicDrag = nodeOffsets["TOPIC_${topic.id}"] ?: Offset.Zero
-                                        val tx = bx + subRadius * cos(subAngle) + topicDrag.x
-                                        val ty = by + subRadius * sin(subAngle) + topicDrag.y
+                                        val topicDrag = animatedTopicDrags["TOPIC_${topic.id}"] ?: Offset.Zero
+                                        val targetTx = bx + subRadius * cos(subAngle) + topicDrag.x
+                                        val targetTy = by + subRadius * sin(subAngle) + topicDrag.y
+                                        val curTx = bx + (targetTx - bx) * expandFactor
+                                        val curTy = by + (targetTy - by) * expandFactor
                                         drawLine(
-                                            color = ChampagneGold.copy(alpha = 0.45f),
+                                            color = ChampagneGold.copy(alpha = 0.45f * expandFactor),
                                             start = Offset(bx, by),
-                                            end = Offset(tx, ty),
+                                            end = Offset(curTx, curTy),
                                             strokeWidth = 2f
                                         )
                                     }
@@ -258,11 +307,16 @@ fun ChessMindMapScreen(
                             }
                         }
 
-                        // Central CHESS MASTERY node (draggable & clickable)
+                        // Central CHESS MASTERY node (softly draggable & clickable)
                         val centralW = 124.dp
                         val centralH = 56.dp
                         val cwPx = with(density) { centralW.toPx() }
                         val chPx = with(density) { centralH.toPx() }
+                        val centerScale by animateFloatAsState(
+                            targetValue = if (activeDragKey == "CENTER") 1.07f else 1f,
+                            animationSpec = spring(dampingRatio = 0.78f, stiffness = 450f),
+                            label = "center_scale"
+                        )
                         Surface(
                             shape = RoundedCornerShape(28.dp),
                             color = DeepGoldContainer,
@@ -272,11 +326,17 @@ fun ChessMindMapScreen(
                                 .offset {
                                     IntOffset((hubCenter.x - cwPx / 2f).roundToInt(), (hubCenter.y - chPx / 2f).roundToInt())
                                 }
+                                .graphicsLayer(scaleX = centerScale, scaleY = centerScale)
                                 .pointerInput("CENTER") {
-                                    detectDragGestures { change, dragAmount ->
-                                        change.consume()
-                                        moveNode("CENTER", dragAmount)
-                                    }
+                                    detectDragGestures(
+                                        onDragStart = { activeDragKey = "CENTER" },
+                                        onDragEnd = { activeDragKey = null },
+                                        onDragCancel = { activeDragKey = null },
+                                        onDrag = { change, dragAmount ->
+                                            change.consume()
+                                            moveNode("CENTER", dragAmount)
+                                        }
+                                    )
                                 }
                                 .clickable {
                                     expandedBranchIds = if (expandedBranchIds.isEmpty()) branches.map { it.id }.toSet() else emptySet()
@@ -294,7 +354,7 @@ fun ChessMindMapScreen(
                             }
                         }
 
-                        // 8 Draggable Branch Nodes + Expanded Draggable Sub-Topic Nodes
+                        // 8 Draggable Branch Nodes + Smoothly Expanding Draggable Sub-Topic Nodes
                         val branchW = 112.dp
                         val branchH = 44.dp
                         val bwPx = with(density) { branchW.toPx() }
@@ -303,11 +363,17 @@ fun ChessMindMapScreen(
                         branches.forEachIndexed { idx, branch ->
                             val angle = (idx.toFloat() / branches.size.toFloat()) * 2f * PI.toFloat() - (PI.toFloat() / 2f)
                             val branchKey = "BRANCH_${branch.id}"
-                            val branchDrag = nodeOffsets[branchKey] ?: Offset.Zero
+                            val branchDrag = animatedBranchDrags[branchKey] ?: Offset.Zero
                             val bx = baseCenterPx.x + radiusPx * cos(angle) + branchDrag.x
                             val by = baseCenterPx.y + radiusPx * sin(angle) + branchDrag.y
                             val isExpanded = branch.id in expandedBranchIds
+                            val expandFactor = branchExpandFactors[branch.id] ?: 0f
                             val completedCount = branch.topics.count { topicStatusProvider(it) == LessonStatus.COMPLETED }
+                            val branchScale by animateFloatAsState(
+                                targetValue = if (activeDragKey == branchKey) 1.07f else 1f,
+                                animationSpec = spring(dampingRatio = 0.78f, stiffness = 450f),
+                                label = "scale_$branchKey"
+                            )
 
                             Surface(
                                 shape = RoundedCornerShape(12.dp),
@@ -316,11 +382,17 @@ fun ChessMindMapScreen(
                                 modifier = Modifier
                                     .size(branchW, branchH)
                                     .offset { IntOffset((bx - bwPx / 2f).roundToInt(), (by - bhPx / 2f).roundToInt()) }
+                                    .graphicsLayer(scaleX = branchScale, scaleY = branchScale)
                                     .pointerInput(branchKey) {
-                                        detectDragGestures { change, dragAmount ->
-                                            change.consume()
-                                            moveNode(branchKey, dragAmount)
-                                        }
+                                        detectDragGestures(
+                                            onDragStart = { activeDragKey = branchKey },
+                                            onDragEnd = { activeDragKey = null },
+                                            onDragCancel = { activeDragKey = null },
+                                            onDrag = { change, dragAmount ->
+                                                change.consume()
+                                                moveNode(branchKey, dragAmount)
+                                            }
+                                        )
                                     }
                                     .clickable {
                                         expandedBranchIds = if (isExpanded) expandedBranchIds - branch.id else expandedBranchIds + branch.id
@@ -348,7 +420,7 @@ fun ChessMindMapScreen(
                                 }
                             }
 
-                            if (isExpanded) {
+                            if (expandFactor > 0.02f) {
                                 val topicW = 96.dp
                                 val topicH = 34.dp
                                 val twPx = with(density) { topicW.toPx() }
@@ -360,9 +432,11 @@ fun ChessMindMapScreen(
                                     val spread = 0.85f
                                     val subAngle = angle + ((tIdx - (topicCount - 1) / 2f) * (spread / maxOf(1, topicCount - 1)))
                                     val topicKey = "TOPIC_${topic.id}"
-                                    val topicDrag = nodeOffsets[topicKey] ?: Offset.Zero
-                                    val tx = bx + subRadius * cos(subAngle) + topicDrag.x
-                                    val ty = by + subRadius * sin(subAngle) + topicDrag.y
+                                    val topicDrag = animatedTopicDrags[topicKey] ?: Offset.Zero
+                                    val targetTx = bx + subRadius * cos(subAngle) + topicDrag.x
+                                    val targetTy = by + subRadius * sin(subAngle) + topicDrag.y
+                                    val tx = bx + (targetTx - bx) * expandFactor
+                                    val ty = by + (targetTy - by) * expandFactor
                                     val status = topicStatusProvider(topic)
                                     val isRec = topic.id == recommendedTopicId
                                     val borderCol = when {
@@ -371,6 +445,8 @@ fun ChessMindMapScreen(
                                         status == LessonStatus.IN_PROGRESS -> ChampagneGold.copy(alpha = 0.6f)
                                         else -> HairlineBorder
                                     }
+                                    val topicScale = (0.78f + 0.22f * expandFactor) *
+                                        (if (activeDragKey == topicKey) 1.08f else 1f)
                                     Surface(
                                         shape = RoundedCornerShape(8.dp),
                                         color = if (status == LessonStatus.LOCKED) ObsidianBlack else CharcoalSlate,
@@ -378,11 +454,21 @@ fun ChessMindMapScreen(
                                         modifier = Modifier
                                             .size(topicW, topicH)
                                             .offset { IntOffset((tx - twPx / 2f).roundToInt(), (ty - thPx / 2f).roundToInt()) }
+                                            .graphicsLayer(
+                                                alpha = expandFactor.coerceIn(0f, 1f),
+                                                scaleX = topicScale,
+                                                scaleY = topicScale
+                                            )
                                             .pointerInput(topicKey) {
-                                                detectDragGestures { change, dragAmount ->
-                                                    change.consume()
-                                                    moveNode(topicKey, dragAmount)
-                                                }
+                                                detectDragGestures(
+                                                    onDragStart = { activeDragKey = topicKey },
+                                                    onDragEnd = { activeDragKey = null },
+                                                    onDragCancel = { activeDragKey = null },
+                                                    onDrag = { change, dragAmount ->
+                                                        change.consume()
+                                                        moveNode(topicKey, dragAmount)
+                                                    }
+                                                )
                                             }
                                             .clickable { selectedTopic = topic }
                                             .testTag("topic_node_${topic.id}")

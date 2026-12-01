@@ -5,14 +5,18 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.Home
@@ -43,6 +47,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -52,9 +57,12 @@ import com.example.data.AcademyRepository
 import com.example.data.AiCoachService
 import com.example.data.attemptAutoSignIn
 import com.example.data.authStateFlow
+import com.example.data.clearLocalSession
 import com.example.data.configureAppCheck
+import com.example.data.getLocalSession
 import com.example.data.isFirebaseAvailable
 import com.example.data.onGoogleSignInClicked
+import com.example.data.saveLocalSignUp
 import com.example.data.signOut
 import com.example.ui.components.AiKeysConfigDialog
 import com.example.ui.components.AuthScreen
@@ -104,11 +112,30 @@ class MainActivity : ComponentActivity() {
                 val firebaseAvailable = remember { isFirebaseAvailable(context) }
 
                 if (!firebaseAvailable) {
-                    ChessMasteryApp(
-                        userId = "local_student",
-                        displayName = "Academy Student",
-                        onSignOut = null
-                    )
+                    var localSession by remember { mutableStateOf(getLocalSession(context)) }
+                    val activeSession = localSession
+                    if (activeSession == null) {
+                        AuthScreen(
+                            isSigningIn = false,
+                            errorMessage = null,
+                            firebaseAvailable = false,
+                            onGoogleSignIn = {},
+                            onLocalSignUp = { name, email, level ->
+                                localSession = saveLocalSignUp(context, name, email, level)
+                            }
+                        )
+                    } else {
+                        key(activeSession.userId) {
+                            ChessMasteryApp(
+                                userId = activeSession.userId,
+                                displayName = activeSession.displayName,
+                                onSignOut = {
+                                    clearLocalSession(context)
+                                    localSession = null
+                                }
+                            )
+                        }
+                    }
                 } else {
                     val scope = rememberCoroutineScope()
                     val credentialManager = remember {
@@ -222,7 +249,19 @@ fun ChessMasteryApp(
             initialGeminiKey = mainViewModel.currentGeminiKey(),
             firebaseConfigured = isFirebaseAvailable(context),
             onSave = mainViewModel::saveAiKeys,
-            onDismiss = { showAiKeysDialog = false }
+            onDismiss = {
+                mainViewModel.clearModelLoadMessage()
+                showAiKeysDialog = false
+            },
+            selectedGroqModel = uiState.selectedGroqModel,
+            selectedGeminiModel = uiState.selectedGeminiModel,
+            loadedGroqModels = uiState.loadedGroqModels,
+            loadedGeminiModels = uiState.loadedGeminiModels,
+            isLoadingGroqModels = uiState.isLoadingGroqModels,
+            isLoadingGeminiModels = uiState.isLoadingGeminiModels,
+            modelLoadMessage = uiState.modelLoadMessage,
+            onLoadModels = mainViewModel::loadModelsForProvider,
+            onSelectModel = mainViewModel::selectAiModel
         )
     }
 
@@ -320,8 +359,16 @@ fun ChessMasteryApp(
                 if (useRail) {
                     NavigationRail(
                         containerColor = CharcoalSlate,
+                        header = {
+                            Image(
+                                painter = painterResource(id = R.drawable.ic_chess_emblem),
+                                contentDescription = "Chess Mastery Academy",
+                                modifier = Modifier.padding(top = 10.dp).size(40.dp)
+                            )
+                        },
                         modifier = Modifier.fillMaxHeight()
                     ) {
+                        Spacer(Modifier.height(12.dp))
                         MainHub.entries.forEach { hub ->
                             val selected = activeHub == hub
                             NavigationRailItem(
@@ -377,6 +424,7 @@ fun ChessMasteryApp(
                             geminiConfigured = uiState.geminiConfigured,
                             onSelectAiProvider = mainViewModel::setAiProvider,
                             onOpenKeySettings = { showAiKeysDialog = true },
+                            boardSizePreset = uiState.boardSizePreset,
                             onExerciseCompleted = {
                                 val topicId = if (thinkCoachViewModel.uiState.value.scenario.id == "think_beginner_01") {
                                     "think_threats"
@@ -397,6 +445,8 @@ fun ChessMasteryApp(
                             onChangeBoardTheme = mainViewModel::setBoardTheme,
                             onSelectAiProvider = mainViewModel::setAiProvider,
                             onOpenKeySettings = { showAiKeysDialog = true },
+                            boardSizePreset = uiState.boardSizePreset,
+                            onChangeBoardSizePreset = mainViewModel::setBoardSizePreset,
                             onOpenRecommendedLesson = { category ->
                                 activeHub = MainHub.ACADEMY
                                 academySubModule = when (category) {
@@ -425,13 +475,15 @@ fun ChessMasteryApp(
                                 initialOpeningId = selectedTopicTargetId,
                                 boardTheme = uiState.boardTheme,
                                 onOpeningVerified = { entry, acc -> mainViewModel.recordOpeningMastered(entry, acc) },
-                                onBack = { academySubModule = AcademySubModule.HUB }
+                                onBack = { academySubModule = AcademySubModule.HUB },
+                                boardSizePreset = uiState.boardSizePreset
                             )
                             AcademySubModule.CHECKMATE -> CheckmateAcademyScreen(
                                 initialPatternId = selectedTopicTargetId,
                                 boardTheme = uiState.boardTheme,
                                 onPatternCompleted = { pat, ok -> mainViewModel.recordCheckmateResult(pat, ok) },
-                                onBack = { academySubModule = AcademySubModule.HUB }
+                                onBack = { academySubModule = AcademySubModule.HUB },
+                                boardSizePreset = uiState.boardSizePreset
                             )
                             AcademySubModule.TACTICS -> TacticalPuzzleTrainerScreen(
                                 initialPuzzleId = selectedTopicTargetId,
@@ -442,13 +494,15 @@ fun ChessMasteryApp(
                                 onPuzzleCompleted = { puz, solved, ms, hints ->
                                     mainViewModel.recordTacticalPuzzleResult(puz, solved, ms, hints)
                                 },
-                                onBack = { academySubModule = AcademySubModule.HUB }
+                                onBack = { academySubModule = AcademySubModule.HUB },
+                                boardSizePreset = uiState.boardSizePreset
                             )
                             AcademySubModule.ENDGAME -> EndgameTrainerScreen(
                                 initialLessonId = selectedTopicTargetId,
                                 boardTheme = uiState.boardTheme,
                                 onEndgameCompleted = { lesson -> mainViewModel.recordEndgameCompleted(lesson) },
-                                onBack = { academySubModule = AcademySubModule.HUB }
+                                onBack = { academySubModule = AcademySubModule.HUB },
+                                boardSizePreset = uiState.boardSizePreset
                             )
                             AcademySubModule.ROADMAP -> LearningRoadmapScreen(
                                 allTopics = uiState.allTopics,
@@ -460,7 +514,8 @@ fun ChessMasteryApp(
                                 initialConceptId = selectedTopicTargetId,
                                 boardTheme = uiState.boardTheme,
                                 onConceptVerified = { concept -> mainViewModel.recordKnowledgeExerciseCompleted(concept) },
-                                onBack = { academySubModule = AcademySubModule.HUB }
+                                onBack = { academySubModule = AcademySubModule.HUB },
+                                boardSizePreset = uiState.boardSizePreset
                             )
                         }
 
@@ -471,7 +526,8 @@ fun ChessMasteryApp(
                             onSelectDailyTarget = mainViewModel::setDailyTargetMinutes,
                             onStartRecommended = ::openTopic,
                             onSignOut = onSignOut,
-                            onOpenKeySettings = { showAiKeysDialog = true }
+                            onOpenKeySettings = { showAiKeysDialog = true },
+                            onSelectBoardSizePreset = mainViewModel::setBoardSizePreset
                         )
                     }
                 }

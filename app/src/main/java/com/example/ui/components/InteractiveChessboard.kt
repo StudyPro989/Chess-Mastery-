@@ -1,5 +1,11 @@
 package com.example.ui.components
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -22,9 +28,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -63,6 +72,25 @@ import com.example.ui.theme.MetallicGold
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.sin
+import kotlinx.coroutines.launch
+
+private data class PieceGlide(
+    val fromSq: Square,
+    val toSq: Square,
+    val piece: Piece,
+    val startNormTopLeftOverride: Offset? = null
+)
+
+private data class FadingCapture(
+    val sq: Square,
+    val piece: Piece
+)
+
+private data class ReturnGlide(
+    val fromNormTopLeft: Offset,
+    val toSq: Square,
+    val piece: Piece
+)
 
 @Composable
 fun InteractiveChessboard(
@@ -82,6 +110,29 @@ fun InteractiveChessboard(
     var dragOffset by remember { mutableStateOf(Offset.Zero) }
     var pendingPromotions by remember { mutableStateOf<List<ChessMove>?>(null) }
 
+    // Smooth animation states
+    var previousPieces by remember { mutableStateOf(boardState.pieces.copyOf()) }
+    var previousHash by remember { mutableLongStateOf(boardState.zobristHash) }
+    var activeGlides by remember { mutableStateOf<List<PieceGlide>>(emptyList()) }
+    var fadingCaptures by remember { mutableStateOf<List<FadingCapture>>(emptyList()) }
+    val glideProgress = remember { Animatable(1f) }
+    val resetFadeProgress = remember { Animatable(1f) }
+
+    var pendingDragDropFrom by remember { mutableStateOf<Square?>(null) }
+    var pendingDragDropNorm by remember { mutableStateOf<Offset?>(null) }
+    var pendingDragDropTimeMs by remember { mutableLongStateOf(0L) }
+
+    var returnGlide by remember { mutableStateOf<ReturnGlide?>(null) }
+    val returnProgress = remember { Animatable(1f) }
+    val coroutineScope = rememberCoroutineScope()
+
+    val dragLift by animateFloatAsState(
+        targetValue = if (draggingFrom != null) 1f else 0f,
+        animationSpec = spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMedium),
+        label = "piece_drag_lift"
+    )
+
+    val latestState by rememberUpdatedState(boardState)
     val legalMoves = remember(boardState.zobristHash) {
         ChessMoveGenerator.generateLegalMoves(boardState)
     }
@@ -91,12 +142,110 @@ fun InteractiveChessboard(
         } else null
     }
 
-    val latestState by rememberUpdatedState(boardState)
     val latestLegal by rememberUpdatedState(legalMoves)
     val latestFlipped by rememberUpdatedState(flipped)
     val latestInteractive by rememberUpdatedState(interactive)
     val latestAllowedSide by rememberUpdatedState(allowedSide)
     val latestOnMove by rememberUpdatedState(onMoveSelected)
+    val latestLastMove by rememberUpdatedState(lastMove)
+
+    LaunchedEffect(boardState.zobristHash) {
+        if (boardState.zobristHash == previousHash) return@LaunchedEffect
+        val oldP = previousPieces
+        val newP = boardState.pieces
+        previousPieces = newP.copyOf()
+        previousHash = boardState.zobristHash
+
+        val gone = (0 until 64).filter { oldP[it] != null && oldP[it] != newP[it] }.toMutableList()
+        val arrived = (0 until 64).filter { newP[it] != null && newP[it] != oldP[it] }
+
+        if (gone.size in 1..2 && arrived.size in 1..2) {
+            val glides = mutableListOf<PieceGlide>()
+            val matchedGone = mutableSetOf<Int>()
+            val matchedArrived = mutableSetOf<Int>()
+
+            val recentDropFrom = pendingDragDropFrom
+            val recentDropNorm = pendingDragDropNorm
+            val useDragNorm = recentDropFrom != null &&
+                recentDropNorm != null &&
+                (System.currentTimeMillis() - pendingDragDropTimeMs) <= 450L
+            pendingDragDropFrom = null
+            pendingDragDropNorm = null
+
+            // Prefer explicit lastMove correspondence if present
+            val hintMove = latestLastMove
+            if (hintMove != null) {
+                val fIdx = hintMove.from.index
+                val tIdx = hintMove.to.index
+                if (fIdx in gone && tIdx in arrived && newP[tIdx] != null) {
+                    matchedGone += fIdx
+                    matchedArrived += tIdx
+                    val overrideStart = if (useDragNorm && hintMove.from == recentDropFrom) recentDropNorm else null
+                    glides += PieceGlide(
+                        fromSq = hintMove.from,
+                        toSq = hintMove.to,
+                        piece = newP[tIdx]!!,
+                        startNormTopLeftOverride = overrideStart
+                    )
+                }
+            }
+
+            // Match remaining arrived pieces by exact (color, type), then by color (promotion / unpromotion)
+            for (toIdx in arrived) {
+                if (toIdx in matchedArrived) continue
+                val destPiece = newP[toIdx] ?: continue
+                val exactIdx = gone.firstOrNull { gIdx -> gIdx !in matchedGone && oldP[gIdx] == destPiece }
+                val fallbackIdx = exactIdx ?: gone.firstOrNull { gIdx ->
+                    gIdx !in matchedGone && oldP[gIdx]?.color == destPiece.color
+                }
+                if (fallbackIdx != null) {
+                    matchedGone += fallbackIdx
+                    matchedArrived += toIdx
+                    val fromSq = Square(fallbackIdx)
+                    val overrideStart = if (useDragNorm && fromSq == recentDropFrom) recentDropNorm else null
+                    glides += PieceGlide(
+                        fromSq = fromSq,
+                        toSq = Square(toIdx),
+                        piece = destPiece,
+                        startNormTopLeftOverride = overrideStart
+                    )
+                }
+            }
+
+            val captures = mutableListOf<FadingCapture>()
+            for (toIdx in matchedArrived) {
+                val displaced = oldP[toIdx]
+                if (displaced != null && toIdx !in matchedGone) {
+                    captures += FadingCapture(Square(toIdx), displaced)
+                }
+            }
+            // En-passant capture: disappeared pawn that was not itself moved
+            for (gIdx in gone) {
+                if (gIdx !in matchedGone) {
+                    oldP[gIdx]?.let { captures += FadingCapture(Square(gIdx), it) }
+                }
+            }
+
+            activeGlides = glides
+            fadingCaptures = captures
+            glideProgress.snapTo(0f)
+            glideProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 230, easing = FastOutSlowInEasing)
+            )
+            activeGlides = emptyList()
+            fadingCaptures = emptyList()
+        } else {
+            // Large board change (new game / FEN load / puzzle jump): soft opacity transition
+            activeGlides = emptyList()
+            fadingCaptures = emptyList()
+            resetFadeProgress.snapTo(0.45f)
+            resetFadeProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing)
+            )
+        }
+    }
 
     val textMeasurer = rememberTextMeasurer()
 
@@ -134,10 +283,15 @@ fun InteractiveChessboard(
             return Square.of(file, rank)
         }
 
-        fun squareToTopLeft(sq: Square): Offset {
+        fun squareToNorm(sq: Square): Offset {
             val col = if (latestFlipped) 7 - sq.file else sq.file
             val row = if (latestFlipped) sq.rank else 7 - sq.rank
-            return Offset(col * sqPx, row * sqPx)
+            return Offset(col.toFloat(), row.toFloat())
+        }
+
+        fun squareToTopLeft(sq: Square): Offset {
+            val norm = squareToNorm(sq)
+            return Offset(norm.x * sqPx, norm.y * sqPx)
         }
 
         val activeTargets = remember(selectedSquare, draggingFrom, legalMoves) {
@@ -145,6 +299,11 @@ fun InteractiveChessboard(
             if (origin == null) emptySet()
             else legalMoves.filter { it.from == origin }.map { it.to }.toSet()
         }
+        val targetAlpha by animateFloatAsState(
+            targetValue = if (activeTargets.isNotEmpty()) 1f else 0f,
+            animationSpec = tween(durationMillis = 150, easing = FastOutSlowInEasing),
+            label = "target_dots_alpha"
+        )
 
         Canvas(
             modifier = Modifier
@@ -182,6 +341,7 @@ fun InteractiveChessboard(
                             val sq = offsetToSquare(start) ?: return@detectDragGestures
                             val piece = latestState.pieceAt(sq)
                             if (piece != null && piece.color == latestState.sideToMove) {
+                                returnGlide = null
                                 draggingFrom = sq
                                 selectedSquare = sq
                                 dragOffset = start
@@ -196,16 +356,59 @@ fun InteractiveChessboard(
                         onDragEnd = {
                             val origin = draggingFrom
                             val dropSq = offsetToSquare(dragOffset)
+                            val scaleSize = sqPx * 1.16f
+                            val releasedNormTopLeft = Offset(
+                                (dragOffset.x - scaleSize / 2f) / sqPx,
+                                (dragOffset.y - scaleSize * 0.58f) / sqPx
+                            )
                             draggingFrom = null
                             if (origin != null && dropSq != null && origin != dropSq) {
                                 val matching = latestLegal.filter { it.from == origin && it.to == dropSq }
                                 if (matching.isNotEmpty()) {
+                                    pendingDragDropFrom = origin
+                                    pendingDragDropNorm = releasedNormTopLeft
+                                    pendingDragDropTimeMs = System.currentTimeMillis()
                                     pickMoveOrPromote(matching)
+                                    return@detectDragGestures
+                                }
+                            }
+                            if (origin != null) {
+                                val piece = latestState.pieceAt(origin)
+                                if (piece != null) {
+                                    returnGlide = ReturnGlide(releasedNormTopLeft, origin, piece)
+                                    coroutineScope.launch {
+                                        returnProgress.snapTo(0f)
+                                        returnProgress.animateTo(
+                                            targetValue = 1f,
+                                            animationSpec = spring(dampingRatio = 0.84f, stiffness = 420f)
+                                        )
+                                        returnGlide = null
+                                    }
                                 }
                             }
                         },
                         onDragCancel = {
+                            val origin = draggingFrom
+                            val scaleSize = sqPx * 1.16f
+                            val releasedNormTopLeft = Offset(
+                                (dragOffset.x - scaleSize / 2f) / sqPx,
+                                (dragOffset.y - scaleSize * 0.58f) / sqPx
+                            )
                             draggingFrom = null
+                            if (origin != null) {
+                                val piece = latestState.pieceAt(origin)
+                                if (piece != null) {
+                                    returnGlide = ReturnGlide(releasedNormTopLeft, origin, piece)
+                                    coroutineScope.launch {
+                                        returnProgress.snapTo(0f)
+                                        returnProgress.animateTo(
+                                            targetValue = 1f,
+                                            animationSpec = spring(dampingRatio = 0.84f, stiffness = 420f)
+                                        )
+                                        returnGlide = null
+                                    }
+                                }
+                            }
                         }
                     )
                 }
@@ -282,40 +485,88 @@ fun InteractiveChessboard(
                 )
             }
 
-            // 3. Draw pieces (excluding dragged piece)
-            for (idx in 0 until 64) {
-                val sq = Square(idx)
-                if (sq == draggingFrom) continue
-                val piece = boardState.pieces[idx] ?: continue
-                drawChessPiece(
-                    piece = piece,
-                    topLeft = squareToTopLeft(sq),
-                    squareSize = cellSize
-                )
-            }
-
-            // 4. Legal target indicators
-            for (targetSq in activeTargets) {
-                val tl = squareToTopLeft(targetSq)
-                val center = Offset(tl.x + cellSize / 2f, tl.y + cellSize / 2f)
-                val hasEnemy = boardState.pieceAt(targetSq) != null
-                if (hasEnemy) {
-                    drawCircle(
-                        color = MetallicGold.copy(alpha = 0.78f),
-                        radius = cellSize * 0.43f,
-                        center = center,
-                        style = Stroke(width = cellSize * 0.07f)
-                    )
-                } else {
-                    drawCircle(
-                        color = MetallicGold.copy(alpha = 0.65f),
-                        radius = cellSize * 0.15f,
-                        center = center
+            // 3. Soft fading captured pieces underneath arriving mover
+            val gProg = glideProgress.value
+            if (fadingCaptures.isNotEmpty() && gProg < 0.7f) {
+                val capAlpha = ((0.7f - gProg) / 0.7f).coerceIn(0f, 1f) * 0.88f
+                for (cap in fadingCaptures) {
+                    drawChessPiece(
+                        piece = cap.piece,
+                        topLeft = squareToTopLeft(cap.sq),
+                        squareSize = cellSize,
+                        alpha = capAlpha
                     )
                 }
             }
 
-            // 5. Optional best-move / candidate arrow overlay
+            // 4. Static pieces (excluding dragged, gliding, or spring-returning pieces)
+            val glidingDestIndices = activeGlides.map { it.toSq.index }.toSet()
+            val returnDestIdx = returnGlide?.toSq?.index
+            val basePieceAlpha = resetFadeProgress.value
+            for (idx in 0 until 64) {
+                val sq = Square(idx)
+                if (sq == draggingFrom) continue
+                if (idx in glidingDestIndices) continue
+                if (idx == returnDestIdx) continue
+                val piece = boardState.pieces[idx] ?: continue
+                drawChessPiece(
+                    piece = piece,
+                    topLeft = squareToTopLeft(sq),
+                    squareSize = cellSize,
+                    alpha = basePieceAlpha
+                )
+            }
+
+            // 5. Smooth gliding pieces between squares
+            for (glide in activeGlides) {
+                val startNorm = glide.startNormTopLeftOverride ?: squareToNorm(glide.fromSq)
+                val endNorm = squareToNorm(glide.toSq)
+                val curX = (startNorm.x + (endNorm.x - startNorm.x) * gProg) * cellSize
+                val curY = (startNorm.y + (endNorm.y - startNorm.y) * gProg) * cellSize
+                drawChessPiece(
+                    piece = glide.piece,
+                    topLeft = Offset(curX, curY),
+                    squareSize = cellSize
+                )
+            }
+
+            // 6. Soft spring-back piece on cancelled or invalid drag release
+            returnGlide?.let { ret ->
+                val rp = returnProgress.value
+                val endNorm = squareToNorm(ret.toSq)
+                val curX = (ret.fromNormTopLeft.x + (endNorm.x - ret.fromNormTopLeft.x) * rp) * cellSize
+                val curY = (ret.fromNormTopLeft.y + (endNorm.y - ret.fromNormTopLeft.y) * rp) * cellSize
+                drawChessPiece(
+                    piece = ret.piece,
+                    topLeft = Offset(curX, curY),
+                    squareSize = cellSize
+                )
+            }
+
+            // 7. Legal target indicators
+            if (targetAlpha > 0.01f) {
+                for (targetSq in activeTargets) {
+                    val tl = squareToTopLeft(targetSq)
+                    val center = Offset(tl.x + cellSize / 2f, tl.y + cellSize / 2f)
+                    val hasEnemy = boardState.pieceAt(targetSq) != null
+                    if (hasEnemy) {
+                        drawCircle(
+                            color = MetallicGold.copy(alpha = 0.78f * targetAlpha),
+                            radius = cellSize * 0.43f,
+                            center = center,
+                            style = Stroke(width = cellSize * 0.07f)
+                        )
+                    } else {
+                        drawCircle(
+                            color = MetallicGold.copy(alpha = 0.65f * targetAlpha),
+                            radius = cellSize * 0.15f,
+                            center = center
+                        )
+                    }
+                }
+            }
+
+            // 8. Optional best-move / candidate arrow overlay
             if (suggestedArrow != null) {
                 val (fromSq, toSq) = suggestedArrow
                 val fromTl = squareToTopLeft(fromSq)
@@ -355,16 +606,30 @@ fun InteractiveChessboard(
                 drawPath(headPath, color = arrowColor)
             }
 
-            // 6. Floating dragged piece
+            // 9. Floating dragged piece with soft lift scale & shadow
             draggingFrom?.let { origin ->
                 val draggedPiece = boardState.pieceAt(origin)
                 if (draggedPiece != null) {
-                    val scaleSize = cellSize * 1.18f
+                    val scaleSize = cellSize * (1f + 0.16f * dragLift)
+                    val liftY = cellSize * 0.08f * dragLift
+                    val centerShadow = Offset(dragOffset.x, dragOffset.y + cellSize * 0.08f)
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(Color.Black.copy(alpha = 0.30f * dragLift), Color.Transparent),
+                            center = centerShadow,
+                            radius = scaleSize * 0.56f
+                        ),
+                        radius = scaleSize * 0.56f,
+                        center = centerShadow
+                    )
                     drawChessPiece(
                         piece = draggedPiece,
-                        topLeft = Offset(dragOffset.x - scaleSize / 2f, dragOffset.y - scaleSize * 0.62f),
+                        topLeft = Offset(
+                            dragOffset.x - scaleSize / 2f,
+                            dragOffset.y - scaleSize * 0.54f - liftY
+                        ),
                         squareSize = scaleSize,
-                        alpha = 0.94f
+                        alpha = 0.96f
                     )
                 }
             }

@@ -2,12 +2,14 @@ package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -60,6 +62,7 @@ import com.example.ui.components.GoldOutlinedButton
 import com.example.ui.components.GoldPrimaryButton
 import com.example.ui.components.InteractiveChessboard
 import com.example.ui.components.PgnFenDialog
+import com.example.ui.theme.BoardSizePreset
 import com.example.ui.theme.ChampagneGold
 import com.example.ui.theme.CharcoalSlate
 import com.example.ui.theme.ChessBoardTheme
@@ -79,7 +82,8 @@ fun OpeningsScreen(
     initialOpeningId: String? = null,
     boardTheme: ChessBoardTheme,
     onOpeningVerified: (OpeningEntry, Int) -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    boardSizePreset: BoardSizePreset = BoardSizePreset.MEDIUM
 ) {
     val allOpenings = remember { WhiteOpeningsData.openings + BlackOpeningsData.openings }
     var searchQuery by remember { mutableStateOf("") }
@@ -127,52 +131,68 @@ fun OpeningsScreen(
                     sideMatch && textMatch
                 }
             }
-            LazyColumn(
-                modifier = Modifier.fillMaxSize().padding(innerPadding).testTag("openings_list"),
-                contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+            BoxWithConstraints(
+                modifier = Modifier.fillMaxSize().padding(innerPadding).testTag("openings_list")
             ) {
-                item {
-                    OutlinedTextField(
-                        value = searchQuery,
-                        onValueChange = { searchQuery = it },
-                        leadingIcon = { Icon(Icons.Filled.Search, contentDescription = "Search openings", tint = MetallicGold) },
-                        label = { Text("Search openings, ECO codes, or ideas") },
-                        singleLine = true,
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = MetallicGold,
-                            unfocusedBorderColor = HairlineBorder,
-                            focusedTextColor = IvoryText,
-                            unfocusedTextColor = IvoryText
-                        ),
-                        modifier = Modifier.fillMaxWidth().testTag("openings_search_field")
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(selected = sideFilter == null, onClick = { sideFilter = null }, label = { Text("All (16)") })
-                        FilterChip(selected = sideFilter == PieceColor.WHITE, onClick = { sideFilter = PieceColor.WHITE }, label = { Text("White (8)") })
-                        FilterChip(selected = sideFilter == PieceColor.BLACK, onClick = { sideFilter = PieceColor.BLACK }, label = { Text("Black (8)") })
-                    }
-                }
-
-                items(filtered, key = { it.id }) { entry ->
-                    AcademyCard(
-                        onClick = { selectedOpening = entry },
-                        modifier = Modifier.fillMaxWidth().testTag("opening_card_${entry.id}")
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text("${entry.side.name} • ECO ${entry.eco}", style = MaterialTheme.typography.labelSmall, color = MetallicGold)
-                            Text("12-Point Lesson", style = MaterialTheme.typography.labelSmall, color = ChampagneGold)
+                val twoColumns = maxWidth >= 720.dp
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    item {
+                        Column(modifier = Modifier.widthIn(max = 1040.dp).fillMaxWidth()) {
+                            OutlinedTextField(
+                                value = searchQuery,
+                                onValueChange = { searchQuery = it },
+                                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = "Search openings", tint = MetallicGold) },
+                                label = { Text("Search openings, ECO codes, or ideas") },
+                                singleLine = true,
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedBorderColor = MetallicGold,
+                                    unfocusedBorderColor = HairlineBorder,
+                                    focusedTextColor = IvoryText,
+                                    unfocusedTextColor = IvoryText
+                                ),
+                                modifier = Modifier.fillMaxWidth().testTag("openings_search_field")
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                FilterChip(selected = sideFilter == null, onClick = { sideFilter = null }, label = { Text("All (16)") })
+                                FilterChip(selected = sideFilter == PieceColor.WHITE, onClick = { sideFilter = PieceColor.WHITE }, label = { Text("White (8)") })
+                                FilterChip(selected = sideFilter == PieceColor.BLACK, onClick = { sideFilter = PieceColor.BLACK }, label = { Text("Black (8)") })
+                            }
                         }
-                        Spacer(Modifier.height(4.dp))
-                        Text(entry.name, style = MaterialTheme.typography.titleMedium, color = IvoryText)
-                        Text(entry.startingMovesSan, style = MaterialTheme.typography.labelMedium, color = ChampagneGold)
-                        Spacer(Modifier.height(4.dp))
-                        Text(entry.strategicIdeas.firstOrNull().orEmpty(), style = MaterialTheme.typography.bodySmall, color = WarmGrey)
+                    }
+
+                    if (twoColumns) {
+                        val rows = filtered.chunked(2)
+                        items(rows) { rowItems ->
+                            Row(
+                                modifier = Modifier.widthIn(max = 1040.dp).fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                rowItems.forEach { entry ->
+                                    OpeningSummaryCard(
+                                        entry = entry,
+                                        onClick = { selectedOpening = entry },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                                if (rowItems.size == 1) {
+                                    Spacer(Modifier.weight(1f))
+                                }
+                            }
+                        }
+                    } else {
+                        items(filtered, key = { it.id }) { entry ->
+                            OpeningSummaryCard(
+                                entry = entry,
+                                onClick = { selectedOpening = entry },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
                     }
                 }
             }
@@ -180,6 +200,7 @@ fun OpeningsScreen(
             OpeningDetailView(
                 opening = opening,
                 boardTheme = boardTheme,
+                boardSizePreset = boardSizePreset,
                 onVerified = { acc -> onOpeningVerified(opening, acc) },
                 modifier = Modifier.fillMaxSize().padding(innerPadding)
             )
@@ -191,6 +212,7 @@ fun OpeningsScreen(
 private fun OpeningDetailView(
     opening: OpeningEntry,
     boardTheme: ChessBoardTheme,
+    boardSizePreset: BoardSizePreset,
     onVerified: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -234,104 +256,252 @@ private fun OpeningDetailView(
         )
     }
 
-    LazyColumn(
-        modifier = modifier.testTag("opening_detail_${opening.id}"),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        item {
+    val onBoardMove: (com.example.chess.ChessMove) -> Unit = { move ->
+        val san = PgnCodec.toSan(activeBoard, move)
+        val uci = move.toUci()
+        if (mode == "PRACTICE") {
+            if (uci == opening.practiceSolutionUci) {
+                practiceState = activeBoard.applyMove(move)
+                practiceSolved = true
+                practiceFeedback = "Correct! ${opening.practiceExplanation}"
+                onVerified(100)
+            } else {
+                practiceFeedback = "Inaccurate ($san): Look for the move that executes the core ${opening.name} plan instead of drifting."
+            }
+        } else if (mode == "QUIZ") {
+            if (uci == opening.quiz.correctMoveUci) {
+                quizState = activeBoard.applyMove(move)
+                quizCorrect = true
+                quizFeedback = "Correct! ${opening.quiz.whyCorrect}"
+                onVerified(100)
+            } else {
+                val cleanSan = san.trimEnd('+', '#')
+                val reason = opening.quiz.wrongMoveConsequences[cleanSan]
+                    ?: "Playing $san misses the thematic plan here. Review the strategic ideas below and try again!"
+                quizFeedback = "Why $san is inaccurate: $reason"
+            }
+        }
+    }
+
+    BoxWithConstraints(modifier = modifier.testTag("opening_detail_${opening.id}")) {
+        val isWide = maxWidth >= 760.dp
+
+        if (isWide) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(18.dp)
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("${opening.side.name} REPERTOIRE • ${opening.eco}", style = MaterialTheme.typography.labelSmall, color = MetallicGold)
-                    Text(opening.startingMovesSan, style = MaterialTheme.typography.labelMedium, color = ChampagneGold)
+                BoxWithConstraints(
+                    modifier = Modifier.weight(0.85f).fillMaxHeight(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    val boardSize = minOf(
+                        maxWidth * 0.92f,
+                        (maxHeight - 110.dp),
+                        boardSizePreset.tabletMaxDp.dp
+                    ).coerceAtLeast(210.dp)
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        InteractiveChessboard(
+                            boardState = activeBoard,
+                            theme = boardTheme,
+                            flipped = opening.side == PieceColor.BLACK,
+                            interactive = mode != "EXPLORE",
+                            onMoveSelected = onBoardMove,
+                            modifier = Modifier.size(boardSize)
+                        )
+                        if (mode == "EXPLORE") {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = CharcoalSlate,
+                                border = BorderStroke(1.dp, HairlineBorder),
+                                modifier = Modifier.width(boardSize)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    IconButton(onClick = { stepIndex = 0 }, modifier = Modifier.size(48.dp)) {
+                                        Icon(Icons.Filled.Refresh, contentDescription = "Reset moves", tint = WarmGrey)
+                                    }
+                                    IconButton(onClick = { if (stepIndex > 0) stepIndex-- }, modifier = Modifier.size(48.dp)) {
+                                        Icon(Icons.AutoMirrored.Filled.NavigateBefore, contentDescription = "Previous move", tint = IvoryText)
+                                    }
+                                    Text("Move $stepIndex / ${opening.moveSteps.size}", style = MaterialTheme.typography.labelMedium, color = ChampagneGold)
+                                    IconButton(onClick = { if (stepIndex < opening.moveSteps.size) stepIndex++ }, modifier = Modifier.size(48.dp)) {
+                                        Icon(Icons.AutoMirrored.Filled.NavigateNext, contentDescription = "Next move", tint = MetallicGold)
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
-                IconButton(onClick = { showPgnDialog = true }) {
-                    Icon(Icons.Filled.Code, contentDescription = "View PGN and FEN", tint = MetallicGold)
+
+                LazyColumn(
+                    modifier = Modifier.weight(1.15f).fillMaxHeight(),
+                    contentPadding = PaddingValues(bottom = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    item {
+                        OpeningDetailHeader(
+                            opening = opening,
+                            mode = mode,
+                            onSelectMode = { mode = it },
+                            onOpenPgn = { showPgnDialog = true }
+                        )
+                    }
+                    if (mode == "EXPLORE") {
+                        item {
+                            AcademyCard(accentBorder = true) {
+                                val currentStep = opening.moveSteps.getOrNull(stepIndex - 1)
+                                if (currentStep != null) {
+                                    Text("Move ${stepIndex}: ${currentStep.san}", style = MaterialTheme.typography.titleMedium, color = MetallicGold)
+                                    Spacer(Modifier.height(4.dp))
+                                    Text(currentStep.explanation, style = MaterialTheme.typography.bodyMedium, color = IvoryText)
+                                } else {
+                                    Text("Tap Next below the board to step through each move and learn WHY it is played.", style = MaterialTheme.typography.bodyMedium, color = WarmGrey)
+                                }
+                            }
+                        }
+                    } else if (mode == "PRACTICE") {
+                        item {
+                            AcademyCard(accentBorder = true) {
+                                Text("PRACTICE POSITION", style = MaterialTheme.typography.labelSmall, color = MetallicGold)
+                                Spacer(Modifier.height(4.dp))
+                                Text(opening.practicePrompt, style = MaterialTheme.typography.bodyMedium, color = IvoryText)
+                                if (!practiceFeedback.isNullOrBlank()) {
+                                    Spacer(Modifier.height(8.dp))
+                                    Text(practiceFeedback!!, style = MaterialTheme.typography.bodySmall, color = if (practiceSolved) EvalBest else EvalBlunder)
+                                }
+                                if (practiceSolved) {
+                                    Spacer(Modifier.height(8.dp))
+                                    GoldOutlinedButton(
+                                        text = "Reset Practice",
+                                        onClick = {
+                                            practiceState = ChessBoardState.fromFen(opening.practiceFen)
+                                            practiceSolved = false
+                                            practiceFeedback = null
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        item {
+                            AcademyCard(accentBorder = true) {
+                                Text("OPENING QUIZ", style = MaterialTheme.typography.labelSmall, color = MetallicGold)
+                                Spacer(Modifier.height(4.dp))
+                                Text(opening.quiz.prompt, style = MaterialTheme.typography.bodyMedium, color = IvoryText)
+                                Spacer(Modifier.height(4.dp))
+                                Text("Play the right move directly on the board—wrong moves reveal their strategic flaw.", style = MaterialTheme.typography.bodySmall, color = WarmGrey)
+                                if (!quizFeedback.isNullOrBlank()) {
+                                    Spacer(Modifier.height(8.dp))
+                                    Text(quizFeedback!!, style = MaterialTheme.typography.bodySmall, color = if (quizCorrect) EvalBest else EvalBlunder)
+                                }
+                                if (quizCorrect) {
+                                    Spacer(Modifier.height(8.dp))
+                                    GoldOutlinedButton(
+                                        text = "Reset Quiz",
+                                        onClick = {
+                                            quizState = ChessBoardState.fromFen(opening.quiz.fen)
+                                            quizCorrect = false
+                                            quizFeedback = null
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    item { OpeningSectionCard("Main Strategic Ideas", opening.strategicIdeas) }
+                    item {
+                        AcademyCard {
+                            Text("TYPICAL PAWN STRUCTURE", style = MaterialTheme.typography.labelSmall, color = MetallicGold)
+                            Spacer(Modifier.height(4.dp))
+                            Text(opening.typicalPawnStructure, style = MaterialTheme.typography.bodyMedium, color = IvoryText)
+                        }
+                    }
+                    item { OpeningSectionCard("Common Plans", opening.commonPlans) }
+                    item { OpeningSectionCard("Common Mistakes", opening.commonMistakes) }
+                    item { OpeningSectionCard("Important Tactical Patterns", opening.tacticalPatterns) }
+                    item {
+                        AcademyCard {
+                            Text("KEY VARIATIONS", style = MaterialTheme.typography.labelSmall, color = MetallicGold)
+                            Spacer(Modifier.height(8.dp))
+                            opening.variations.forEach { v ->
+                                Column(modifier = Modifier.padding(bottom = 8.dp)) {
+                                    Text("${v.name}: ${v.lineSan}", style = MaterialTheme.typography.titleSmall, color = ChampagneGold, fontWeight = FontWeight.SemiBold)
+                                    Text(v.idea, style = MaterialTheme.typography.bodySmall, color = WarmGrey)
+                                }
+                            }
+                        }
+                    }
                 }
             }
-            Spacer(Modifier.height(6.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("EXPLORE" to "Learn Moves", "PRACTICE" to "Practice", "QUIZ" to "Quiz").forEach { (key, label) ->
-                    FilterChip(
-                        selected = mode == key,
-                        onClick = { mode = key },
-                        label = { Text(label) }
+        } else {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                item {
+                    OpeningDetailHeader(
+                        opening = opening,
+                        mode = mode,
+                        onSelectMode = { mode = it },
+                        onOpenPgn = { showPgnDialog = true }
                     )
                 }
-            }
-        }
 
-        item {
-            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
-                InteractiveChessboard(
-                    boardState = activeBoard,
-                    theme = boardTheme,
-                    flipped = opening.side == PieceColor.BLACK,
-                    interactive = mode != "EXPLORE",
-                    onMoveSelected = { move ->
-                        val san = PgnCodec.toSan(activeBoard, move)
-                        val uci = move.toUci()
-                        if (mode == "PRACTICE") {
-                            if (uci == opening.practiceSolutionUci) {
-                                practiceState = activeBoard.applyMove(move)
-                                practiceSolved = true
-                                practiceFeedback = "Correct! ${opening.practiceExplanation}"
-                                onVerified(100)
-                            } else {
-                                practiceFeedback = "Inaccurate ($san): Look for the move that executes the core ${opening.name} plan instead of drifting."
-                            }
-                        } else if (mode == "QUIZ") {
-                            if (uci == opening.quiz.correctMoveUci) {
-                                quizState = activeBoard.applyMove(move)
-                                quizCorrect = true
-                                quizFeedback = "Correct! ${opening.quiz.whyCorrect}"
-                                onVerified(100)
-                            } else {
-                                val cleanSan = san.trimEnd('+', '#')
-                                val reason = opening.quiz.wrongMoveConsequences[cleanSan]
-                                    ?: "Playing $san misses the thematic plan here. Review the strategic ideas below and try again!"
-                                quizFeedback = "Why $san is inaccurate: $reason"
-                            }
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth().widthIn(max = 420.dp)
-                )
-            }
-        }
-
-        if (mode == "EXPLORE") {
-            item {
-                AcademyCard(accentBorder = true) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        IconButton(onClick = { stepIndex = 0 }) {
-                            Icon(Icons.Filled.Refresh, contentDescription = "Reset moves", tint = WarmGrey)
-                        }
-                        IconButton(onClick = { if (stepIndex > 0) stepIndex-- }) {
-                            Icon(Icons.AutoMirrored.Filled.NavigateBefore, contentDescription = "Previous move", tint = IvoryText)
-                        }
-                        Text("Move $stepIndex / ${opening.moveSteps.size}", style = MaterialTheme.typography.labelMedium, color = ChampagneGold)
-                        IconButton(onClick = { if (stepIndex < opening.moveSteps.size) stepIndex++ }) {
-                            Icon(Icons.AutoMirrored.Filled.NavigateNext, contentDescription = "Next move", tint = MetallicGold)
-                        }
-                    }
-                    val currentStep = opening.moveSteps.getOrNull(stepIndex - 1)
-                    if (currentStep != null) {
-                        Text("Move ${stepIndex}: ${currentStep.san}", style = MaterialTheme.typography.titleMedium, color = MetallicGold)
-                        Spacer(Modifier.height(4.dp))
-                        Text(currentStep.explanation, style = MaterialTheme.typography.bodyMedium, color = IvoryText)
-                    } else {
-                        Text("Tap Next to step through each move and learn WHY it is played.", style = MaterialTheme.typography.bodyMedium, color = WarmGrey)
+                item {
+                    val portraitSize = minOf(
+                        maxWidth - 32.dp,
+                        maxHeight * 0.43f,
+                        boardSizePreset.portraitMaxDp.dp
+                    ).coerceAtLeast(200.dp)
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+                        InteractiveChessboard(
+                            boardState = activeBoard,
+                            theme = boardTheme,
+                            flipped = opening.side == PieceColor.BLACK,
+                            interactive = mode != "EXPLORE",
+                            onMoveSelected = onBoardMove,
+                            modifier = Modifier.size(portraitSize)
+                        )
                     }
                 }
-            }
+
+                if (mode == "EXPLORE") {
+                    item {
+                        AcademyCard(accentBorder = true) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                IconButton(onClick = { stepIndex = 0 }, modifier = Modifier.size(48.dp)) {
+                                    Icon(Icons.Filled.Refresh, contentDescription = "Reset moves", tint = WarmGrey)
+                                }
+                                IconButton(onClick = { if (stepIndex > 0) stepIndex-- }, modifier = Modifier.size(48.dp)) {
+                                    Icon(Icons.AutoMirrored.Filled.NavigateBefore, contentDescription = "Previous move", tint = IvoryText)
+                                }
+                                Text("Move $stepIndex / ${opening.moveSteps.size}", style = MaterialTheme.typography.labelMedium, color = ChampagneGold)
+                                IconButton(onClick = { if (stepIndex < opening.moveSteps.size) stepIndex++ }, modifier = Modifier.size(48.dp)) {
+                                    Icon(Icons.AutoMirrored.Filled.NavigateNext, contentDescription = "Next move", tint = MetallicGold)
+                                }
+                            }
+                            val currentStep = opening.moveSteps.getOrNull(stepIndex - 1)
+                            if (currentStep != null) {
+                                Text("Move ${stepIndex}: ${currentStep.san}", style = MaterialTheme.typography.titleMedium, color = MetallicGold)
+                                Spacer(Modifier.height(4.dp))
+                                Text(currentStep.explanation, style = MaterialTheme.typography.bodyMedium, color = IvoryText)
+                            } else {
+                                Text("Tap Next to step through each move and learn WHY it is played.", style = MaterialTheme.typography.bodyMedium, color = WarmGrey)
+                            }
+                        }
+                    }
         } else if (mode == "PRACTICE") {
             item {
                 AcademyCard(accentBorder = true) {
@@ -404,17 +574,77 @@ private fun OpeningDetailView(
         item { OpeningSectionCard("Common Plans", opening.commonPlans) }
         item { OpeningSectionCard("Common Mistakes", opening.commonMistakes) }
         item { OpeningSectionCard("Important Tactical Patterns", opening.tacticalPatterns) }
-        item {
-            AcademyCard {
-                Text("KEY VARIATIONS", style = MaterialTheme.typography.labelSmall, color = MetallicGold)
-                Spacer(Modifier.height(8.dp))
-                opening.variations.forEach { v ->
-                    Column(modifier = Modifier.padding(bottom = 8.dp)) {
-                        Text("${v.name}: ${v.lineSan}", style = MaterialTheme.typography.titleSmall, color = ChampagneGold, fontWeight = FontWeight.SemiBold)
-                        Text(v.idea, style = MaterialTheme.typography.bodySmall, color = WarmGrey)
+                item {
+                    AcademyCard {
+                        Text("KEY VARIATIONS", style = MaterialTheme.typography.labelSmall, color = MetallicGold)
+                        Spacer(Modifier.height(8.dp))
+                        opening.variations.forEach { v ->
+                            Column(modifier = Modifier.padding(bottom = 8.dp)) {
+                                Text("${v.name}: ${v.lineSan}", style = MaterialTheme.typography.titleSmall, color = ChampagneGold, fontWeight = FontWeight.SemiBold)
+                                Text(v.idea, style = MaterialTheme.typography.bodySmall, color = WarmGrey)
+                            }
+                        }
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun OpeningSummaryCard(
+    entry: OpeningEntry,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    AcademyCard(
+        onClick = onClick,
+        modifier = modifier.testTag("opening_card_${entry.id}")
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("${entry.side.name} • ECO ${entry.eco}", style = MaterialTheme.typography.labelSmall, color = MetallicGold)
+            Text("12-Point Lesson", style = MaterialTheme.typography.labelSmall, color = ChampagneGold)
+        }
+        Spacer(Modifier.height(4.dp))
+        Text(entry.name, style = MaterialTheme.typography.titleMedium, color = IvoryText)
+        Text(entry.startingMovesSan, style = MaterialTheme.typography.labelMedium, color = ChampagneGold)
+        Spacer(Modifier.height(4.dp))
+        Text(entry.strategicIdeas.firstOrNull().orEmpty(), style = MaterialTheme.typography.bodySmall, color = WarmGrey)
+    }
+}
+
+@Composable
+private fun OpeningDetailHeader(
+    opening: OpeningEntry,
+    mode: String,
+    onSelectMode: (String) -> Unit,
+    onOpenPgn: () -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text("${opening.side.name} REPERTOIRE • ${opening.eco}", style = MaterialTheme.typography.labelSmall, color = MetallicGold)
+            Text(opening.startingMovesSan, style = MaterialTheme.typography.labelMedium, color = ChampagneGold)
+        }
+        IconButton(onClick = onOpenPgn, modifier = Modifier.size(48.dp)) {
+            Icon(Icons.Filled.Code, contentDescription = "View PGN and FEN", tint = MetallicGold)
+        }
+    }
+    Spacer(Modifier.height(6.dp))
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf("EXPLORE" to "Learn Moves", "PRACTICE" to "Practice", "QUIZ" to "Quiz").forEach { (key, label) ->
+            FilterChip(
+                selected = mode == key,
+                onClick = { onSelectMode(key) },
+                label = { Text(label) }
+            )
         }
     }
 }
