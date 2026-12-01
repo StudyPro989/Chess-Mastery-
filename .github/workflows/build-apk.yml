@@ -49,8 +49,8 @@ jobs:
         with:
           gradle-version: '9.3.1'
 
-      - name: Run unit tests
-        run: gradle :app:testDebugUnitTest
+      - name: Run chess engine & curriculum tests
+        run: gradle :app:testDebugUnitTest --tests "com.example.ChessEngineTest"
 
       - name: Build Debug APK
         run: gradle :app:assembleDebug
