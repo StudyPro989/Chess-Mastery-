@@ -4,6 +4,7 @@ import android.util.Log
 import com.example.BuildConfig
 import com.example.chess.AnalyzedMove
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.ai.ai
 import com.google.firebase.ai.type.Schema
 import com.google.firebase.ai.type.generationConfig
@@ -57,6 +58,9 @@ class AiCoachService {
         return key.isNotBlank() && key != "MY_GROQ_API_KEY"
     }
 
+    private fun isFirebaseReady(): Boolean =
+        runCatching { FirebaseApp.getInstance() }.isSuccess
+
     suspend fun generateThinkStepFeedback(
         provider: AiCoachProvider,
         fen: String,
@@ -82,6 +86,11 @@ class AiCoachService {
         return try {
             when (provider) {
                 AiCoachProvider.GEMINI -> {
+                    if (!isFirebaseReady()) {
+                        return Result.failure(
+                            IllegalStateException("Gemini AI requires Firebase configuration (google-services.json). Switch to Groq or build via AI Studio.")
+                        )
+                    }
                     val response = withTimeout(60_000L) {
                         geminiThinkModel.generateContent(prompt)
                     }
@@ -158,6 +167,11 @@ class AiCoachService {
         return try {
             val text = when (provider) {
                 AiCoachProvider.GEMINI -> {
+                    if (!isFirebaseReady()) {
+                        return Result.failure(
+                            IllegalStateException("Gemini AI requires Firebase configuration (google-services.json). Switch to Groq or build via AI Studio.")
+                        )
+                    }
                     val schema = Schema.obj(
                         properties = mapOf(
                             "yourMoveNote" to Schema.string("Coaching feedback on the played move"),
@@ -236,6 +250,11 @@ class AiCoachService {
         return try {
             when (provider) {
                 AiCoachProvider.GEMINI -> {
+                    if (!isFirebaseReady()) {
+                        return Result.failure(
+                            IllegalStateException("Gemini AI requires Firebase configuration (google-services.json). Switch to Groq or build via AI Studio.")
+                        )
+                    }
                     val res = withTimeout(60_000L) {
                         geminiGeneralModel.generateContent(prompt)
                     }

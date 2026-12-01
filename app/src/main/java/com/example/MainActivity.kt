@@ -53,6 +53,7 @@ import com.example.data.AiCoachService
 import com.example.data.attemptAutoSignIn
 import com.example.data.authStateFlow
 import com.example.data.configureAppCheck
+import com.example.data.isFirebaseAvailable
 import com.example.data.onGoogleSignInClicked
 import com.example.data.signOut
 import com.example.ui.components.AuthScreen
@@ -99,64 +100,83 @@ class MainActivity : ComponentActivity() {
         setContent {
             ChessMasteryTheme {
                 val context = LocalContext.current
-                val scope = rememberCoroutineScope()
-                val credentialManager = remember { CredentialManager.create(context) }
-                val currentUser by remember { Firebase.auth.authStateFlow() }
-                    .collectAsStateWithLifecycle(initialValue = Firebase.auth.currentUser)
+                val firebaseAvailable = remember { isFirebaseAvailable(context) }
 
-                var isSigningIn by remember { mutableStateOf(false) }
-                var authError by remember { mutableStateOf<String?>(null) }
-
-                LaunchedEffect(Unit) {
-                    if (Firebase.auth.currentUser == null) {
-                        attemptAutoSignIn(
-                            context = context,
-                            credentialManager = credentialManager,
-                            onAuthSuccess = { authError = null },
-                            onUnauthenticated = {},
-                            scope = scope
-                        )
-                    }
-                }
-
-                val user = currentUser
-                if (user == null) {
-                    AuthScreen(
-                        isSigningIn = isSigningIn,
-                        errorMessage = authError,
-                        onGoogleSignIn = {
-                            isSigningIn = true
-                            authError = null
-                            onGoogleSignInClicked(
-                                context = context,
-                                credentialManager = credentialManager,
-                                onAuthSuccess = {
-                                    isSigningIn = false
-                                    authError = null
-                                },
-                                onAuthError = { msg ->
-                                    isSigningIn = false
-                                    authError = msg
-                                },
-                                scope = scope,
-                                onAuthCancelled = {
-                                    isSigningIn = false
-                                }
-                            )
-                        }
+                if (!firebaseAvailable) {
+                    ChessMasteryApp(
+                        userId = "local_student",
+                        displayName = "Academy Student",
+                        onSignOut = null
                     )
                 } else {
-                    key(user.uid) {
-                        ChessMasteryApp(
-                            userId = user.uid,
-                            displayName = user.displayName,
-                            onSignOut = {
-                                signOut(
-                                    credentialManager = credentialManager,
-                                    scope = scope
+                    val scope = rememberCoroutineScope()
+                    val credentialManager = remember {
+                        runCatching { CredentialManager.create(context) }.getOrNull()
+                    }
+                    val currentUser by remember { Firebase.auth.authStateFlow() }
+                        .collectAsStateWithLifecycle(initialValue = Firebase.auth.currentUser)
+
+                    var isSigningIn by remember { mutableStateOf(false) }
+                    var authError by remember { mutableStateOf<String?>(null) }
+
+                    LaunchedEffect(Unit) {
+                        if (credentialManager != null && Firebase.auth.currentUser == null) {
+                            attemptAutoSignIn(
+                                context = context,
+                                credentialManager = credentialManager,
+                                onAuthSuccess = { authError = null },
+                                onUnauthenticated = {},
+                                scope = scope
+                            )
+                        }
+                    }
+
+                    val user = currentUser
+                    if (user == null) {
+                        AuthScreen(
+                            isSigningIn = isSigningIn,
+                            errorMessage = authError,
+                            onGoogleSignIn = {
+                                val cm = credentialManager
+                                if (cm == null) {
+                                    authError = "Google Credential Manager is unavailable on this device."
+                                    return@AuthScreen
+                                }
+                                isSigningIn = true
+                                authError = null
+                                onGoogleSignInClicked(
+                                    context = context,
+                                    credentialManager = cm,
+                                    onAuthSuccess = {
+                                        isSigningIn = false
+                                        authError = null
+                                    },
+                                    onAuthError = { msg ->
+                                        isSigningIn = false
+                                        authError = msg
+                                    },
+                                    scope = scope,
+                                    onAuthCancelled = {
+                                        isSigningIn = false
+                                    }
                                 )
                             }
                         )
+                    } else {
+                        key(user.uid) {
+                            ChessMasteryApp(
+                                userId = user.uid,
+                                displayName = user.displayName,
+                                onSignOut = {
+                                    credentialManager?.let { cm ->
+                                        signOut(
+                                            credentialManager = cm,
+                                            scope = scope
+                                        )
+                                    } ?: runCatching { Firebase.auth.signOut() }
+                                }
+                            )
+                        }
                     }
                 }
             }
@@ -168,7 +188,7 @@ class MainActivity : ComponentActivity() {
 fun ChessMasteryApp(
     userId: String,
     displayName: String?,
-    onSignOut: () -> Unit
+    onSignOut: (() -> Unit)?
 ) {
     val context = LocalContext.current
     val repository = remember(userId) { AcademyRepository(context) }

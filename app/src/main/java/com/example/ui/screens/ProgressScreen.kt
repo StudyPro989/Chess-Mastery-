@@ -63,7 +63,7 @@ fun ProgressScreen(
     onSelectAiProvider: (AiCoachProvider) -> Unit,
     onSelectDailyTarget: (Int) -> Unit,
     onStartRecommended: (MindMapTopic) -> Unit,
-    onSignOut: () -> Unit,
+    onSignOut: (() -> Unit)?,
     modifier: Modifier = Modifier
 ) {
     val profile = uiState.profile
@@ -234,12 +234,20 @@ fun ProgressScreen(
                     }
                 }
                 Spacer(Modifier.height(14.dp))
-                GoldOutlinedButton(
-                    text = "Sign Out of Google Account",
-                    onClick = onSignOut,
-                    modifier = Modifier.fillMaxWidth(),
-                    testTag = "sign_out_button"
-                )
+                if (onSignOut != null) {
+                    GoldOutlinedButton(
+                        text = "Sign Out of Google Account",
+                        onClick = onSignOut,
+                        modifier = Modifier.fillMaxWidth(),
+                        testTag = "sign_out_button"
+                    )
+                } else {
+                    Text(
+                        text = "On-device persistence active. Build from AI Studio or add GOOGLE_SERVICES_JSON to enable Google Sign-In & Cloud Sync.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = WarmGrey
+                    )
+                }
             }
         }
     }
