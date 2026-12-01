@@ -1,0 +1,236 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidStringList(val, maxSize) {
+      return val is list &&
+             val.size() <= maxSize &&
+             (val.size() == 0 || (val[0] is string && val[0].size() <= 80));
+    }
+
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+             data.chessLevel is string && data.chessLevel.size() >= 1 && data.chessLevel.size() <= 50 &&
+             data.puzzleRating is int && data.puzzleRating >= 100 && data.puzzleRating <= 4000 &&
+             data.puzzleStreak is int && data.puzzleStreak >= 0 && data.puzzleStreak <= 10000 &&
+             data.bestPuzzleStreak is int && data.bestPuzzleStreak >= 0 && data.bestPuzzleStreak <= 10000 &&
+             data.dailyTargetMinutes is int && data.dailyTargetMinutes >= 5 && data.dailyTargetMinutes <= 300 &&
+             data.todayMinutes is int && data.todayMinutes >= 0 && data.todayMinutes <= 1440 &&
+             data.learningStreakDays is int && data.learningStreakDays >= 0 && data.learningStreakDays <= 36500 &&
+             data.totalTrainingMinutes is int && data.totalTrainingMinutes >= 0 && data.totalTrainingMinutes <= 1000000 &&
+             data.aiDifficultyTier is int && data.aiDifficultyTier >= 1 && data.aiDifficultyTier <= 6 &&
+             data.preferredAiProvider in ['GEMINI', 'GROQ'] &&
+             data.preferredBoardTheme in ['OBSIDIAN_GOLD', 'WALNUT_IVORY', 'TOURNAMENT_CHARCOAL', 'MIDNIGHT_MARBLE'] &&
+             data.gamesPlayed is int && data.gamesPlayed >= 0 && data.gamesPlayed <= 100000 &&
+             data.wins is int && data.wins >= 0 && data.wins <= 100000 &&
+             data.losses is int && data.losses >= 0 && data.losses <= 100000 &&
+             data.draws is int && data.draws >= 0 && data.draws <= 100000 &&
+             data.puzzlesSolved is int && data.puzzlesSolved >= 0 && data.puzzlesSolved <= 100000 &&
+             data.puzzlesAttempted is int && data.puzzlesAttempted >= 0 && data.puzzlesAttempted <= 100000 &&
+             data.checkmatesSolved is int && data.checkmatesSolved >= 0 && data.checkmatesSolved <= 100000 &&
+             data.checkmatesAttempted is int && data.checkmatesAttempted >= 0 && data.checkmatesAttempted <= 100000 &&
+             data.endgamesCompleted is int && data.endgamesCompleted >= 0 && data.endgamesCompleted <= 1000 &&
+             data.calculationExercisesCompleted is int && data.calculationExercisesCompleted >= 0 && data.calculationExercisesCompleted <= 10000 &&
+             isValidStringList(data.weakTacticalThemes, 20) &&
+             isValidStringList(data.masteredTacticalThemes, 20) &&
+             isValidStringList(data.commonMistakes, 20) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidLessonProgress(data) {
+      return data.topicId is string && data.topicId.size() >= 1 && data.topicId.size() <= 100 &&
+             data.branchId is string && data.branchId.size() >= 1 && data.branchId.size() <= 50 &&
+             data.phaseNumber is int && data.phaseNumber >= 1 && data.phaseNumber <= 10 &&
+             data.status in ['LOCKED', 'IN_PROGRESS', 'COMPLETED'] &&
+             data.accuracyPercent is int && data.accuracyPercent >= 0 && data.accuracyPercent <= 100 &&
+             data.attempts is int && data.attempts >= 0 && data.attempts <= 10000 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidPuzzleAttempt(data) {
+      return data.puzzleId is string && data.puzzleId.size() >= 1 && data.puzzleId.size() <= 100 &&
+             data.theme is string && data.theme.size() >= 1 && data.theme.size() <= 60 &&
+             data.difficulty is int && data.difficulty >= 1 && data.difficulty <= 5 &&
+             data.solved is bool &&
+             data.timeTakenMs is int && data.timeTakenMs >= 0 && data.timeTakenMs <= 3600000 &&
+             data.hintsUsed is int && data.hintsUsed >= 0 && data.hintsUsed <= 10 &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidSavedGame(data) {
+      return data.pgn is string && data.pgn.size() <= 30000 &&
+             data.initialFen is string && data.initialFen.size() >= 10 && data.initialFen.size() <= 200 &&
+             data.playerColor in ['WHITE', 'BLACK'] &&
+             data.aiStyle in ['AGGRESSIVE', 'DEFENSIVE', 'POSITIONAL', 'TACTICAL', 'ANALYSIS'] &&
+             data.aiElo is int && data.aiElo >= 400 && data.aiElo <= 2600 &&
+             data.result in ['1-0', '0-1', '1/2-1/2', '*'] &&
+             data.terminationReason is string && data.terminationReason.size() >= 1 && data.terminationReason.size() <= 80 &&
+             data.accuracyPercent is int && data.accuracyPercent >= 0 && data.accuracyPercent <= 100 &&
+             data.blunderCount is int && data.blunderCount >= 0 && data.blunderCount <= 200 &&
+             data.mistakeCount is int && data.mistakeCount >= 0 && data.mistakeCount <= 200 &&
+             data.inaccuracyCount is int && data.inaccuracyCount >= 0 && data.inaccuracyCount <= 200 &&
+             data.analysisSummary is string && data.analysisSummary.size() <= 4000 &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll([
+                         'userId', 'displayName', 'chessLevel', 'puzzleRating', 'puzzleStreak',
+                         'bestPuzzleStreak', 'dailyTargetMinutes', 'todayMinutes',
+                         'learningStreakDays', 'totalTrainingMinutes', 'aiDifficultyTier',
+                         'preferredAiProvider', 'preferredBoardTheme', 'gamesPlayed', 'wins',
+                         'losses', 'draws', 'puzzlesSolved', 'puzzlesAttempted',
+                         'checkmatesSolved', 'checkmatesAttempted', 'endgamesCompleted',
+                         'calculationExercisesCompleted', 'weakTacticalThemes',
+                         'masteredTacticalThemes', 'commonMistakes', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'displayName', 'chessLevel', 'puzzleRating', 'puzzleStreak',
+                         'bestPuzzleStreak', 'dailyTargetMinutes', 'todayMinutes',
+                         'learningStreakDays', 'totalTrainingMinutes', 'aiDifficultyTier',
+                         'preferredAiProvider', 'preferredBoardTheme', 'gamesPlayed', 'wins',
+                         'losses', 'draws', 'puzzlesSolved', 'puzzlesAttempted',
+                         'checkmatesSolved', 'checkmatesAttempted', 'endgamesCompleted',
+                         'calculationExercisesCompleted', 'weakTacticalThemes',
+                         'masteredTacticalThemes', 'commonMistakes', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidUserProfile(incoming());
+
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'displayName', 'chessLevel', 'puzzleRating', 'puzzleStreak',
+                         'bestPuzzleStreak', 'dailyTargetMinutes', 'todayMinutes',
+                         'learningStreakDays', 'totalTrainingMinutes', 'aiDifficultyTier',
+                         'preferredAiProvider', 'preferredBoardTheme', 'gamesPlayed', 'wins',
+                         'losses', 'draws', 'puzzlesSolved', 'puzzlesAttempted',
+                         'checkmatesSolved', 'checkmatesAttempted', 'endgamesCompleted',
+                         'calculationExercisesCompleted', 'weakTacticalThemes',
+                         'masteredTacticalThemes', 'commonMistakes', 'updatedAt'
+                       ]);
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      match /lessonProgress/{topicId} {
+        allow get: if isOwner(userId) && isValidId(topicId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(topicId) &&
+                         incoming().topicId == topicId &&
+                         incoming().keys().hasAll([
+                           'topicId', 'branchId', 'phaseNumber', 'status',
+                           'accuracyPercent', 'attempts', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'topicId', 'branchId', 'phaseNumber', 'status',
+                           'accuracyPercent', 'attempts', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidLessonProgress(incoming());
+
+        allow update: if isOwner(userId) &&
+                         isValidId(topicId) &&
+                         isValidLessonProgress(incoming()) &&
+                         incoming().topicId == existing().topicId &&
+                         incoming().branchId == existing().branchId &&
+                         incoming().phaseNumber == existing().phaseNumber &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'status', 'accuracyPercent', 'attempts', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(topicId);
+      }
+
+      match /puzzleAttempts/{attemptId} {
+        allow get: if isOwner(userId) && isValidId(attemptId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(attemptId) &&
+                         incoming().keys().hasAll([
+                           'puzzleId', 'theme', 'difficulty', 'solved',
+                           'timeTakenMs', 'hintsUsed', 'createdAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'puzzleId', 'theme', 'difficulty', 'solved',
+                           'timeTakenMs', 'hintsUsed', 'createdAt'
+                         ]) &&
+                         isValidPuzzleAttempt(incoming());
+
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(attemptId);
+      }
+
+      match /games/{gameId} {
+        allow get: if isOwner(userId) && isValidId(gameId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(gameId) &&
+                         incoming().keys().hasAll([
+                           'pgn', 'initialFen', 'playerColor', 'aiStyle', 'aiElo',
+                           'result', 'terminationReason', 'accuracyPercent',
+                           'blunderCount', 'mistakeCount', 'inaccuracyCount',
+                           'analysisSummary', 'createdAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'pgn', 'initialFen', 'playerColor', 'aiStyle', 'aiElo',
+                           'result', 'terminationReason', 'accuracyPercent',
+                           'blunderCount', 'mistakeCount', 'inaccuracyCount',
+                           'analysisSummary', 'createdAt'
+                         ]) &&
+                         isValidSavedGame(incoming());
+
+        allow update: if isOwner(userId) &&
+                         isValidId(gameId) &&
+                         isValidSavedGame(incoming()) &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'accuracyPercent', 'blunderCount', 'mistakeCount',
+                           'inaccuracyCount', 'analysisSummary'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(gameId);
+      }
+    }
+  }
+}

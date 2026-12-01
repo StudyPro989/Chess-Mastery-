@@ -1,0 +1,123 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Chess Mastery Academy player profile, ratings, preferences, and aggregated mastery statistics.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Authenticated Firebase UID" },
+        "displayName": { "type": "string", "description": "Player display name" },
+        "chessLevel": { "type": "string", "description": "Current academy tier title" },
+        "puzzleRating": { "type": "integer", "description": "Internal tactical puzzle rating (not FIDE)" },
+        "puzzleStreak": { "type": "integer", "description": "Current consecutive solved puzzles" },
+        "bestPuzzleStreak": { "type": "integer", "description": "Best consecutive solved puzzles" },
+        "dailyTargetMinutes": { "type": "integer", "description": "Daily training target in minutes" },
+        "todayMinutes": { "type": "integer", "description": "Minutes trained today" },
+        "learningStreakDays": { "type": "integer", "description": "Consecutive active training days" },
+        "totalTrainingMinutes": { "type": "integer", "description": "Cumulative training minutes" },
+        "aiDifficultyTier": { "type": "integer", "description": "Highest AI difficulty level unlocked/reached" },
+        "preferredAiProvider": { "type": "string", "enum": ["GEMINI", "GROQ"] },
+        "preferredBoardTheme": { "type": "string", "enum": ["OBSIDIAN_GOLD", "WALNUT_IVORY", "TOURNAMENT_CHARCOAL", "MIDNIGHT_MARBLE"] },
+        "gamesPlayed": { "type": "integer" },
+        "wins": { "type": "integer" },
+        "losses": { "type": "integer" },
+        "draws": { "type": "integer" },
+        "puzzlesSolved": { "type": "integer" },
+        "puzzlesAttempted": { "type": "integer" },
+        "checkmatesSolved": { "type": "integer" },
+        "checkmatesAttempted": { "type": "integer" },
+        "endgamesCompleted": { "type": "integer" },
+        "calculationExercisesCompleted": { "type": "integer" },
+        "weakTacticalThemes": { "type": "array" },
+        "masteredTacticalThemes": { "type": "array" },
+        "commonMistakes": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Set via FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Set via FieldValue.serverTimestamp()" }
+      },
+      "required": [
+        "userId", "displayName", "chessLevel", "puzzleRating", "puzzleStreak",
+        "bestPuzzleStreak", "dailyTargetMinutes", "todayMinutes",
+        "learningStreakDays", "totalTrainingMinutes", "aiDifficultyTier",
+        "preferredAiProvider", "preferredBoardTheme", "gamesPlayed", "wins",
+        "losses", "draws", "puzzlesSolved", "puzzlesAttempted",
+        "checkmatesSolved", "checkmatesAttempted", "endgamesCompleted",
+        "calculationExercisesCompleted", "weakTacticalThemes",
+        "masteredTacticalThemes", "commonMistakes", "createdAt", "updatedAt"
+      ]
+    },
+    "LessonProgress": {
+      "title": "LessonProgress",
+      "description": "Verification-gated progress for a mind map topic or roadmap phase lesson.",
+      "type": "object",
+      "properties": {
+        "topicId": { "type": "string" },
+        "branchId": { "type": "string" },
+        "phaseNumber": { "type": "integer" },
+        "status": { "type": "string", "enum": ["LOCKED", "IN_PROGRESS", "COMPLETED"] },
+        "accuracyPercent": { "type": "integer" },
+        "attempts": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["topicId", "branchId", "phaseNumber", "status", "accuracyPercent", "attempts", "createdAt", "updatedAt"]
+    },
+    "PuzzleAttempt": {
+      "title": "PuzzleAttempt",
+      "description": "Recorded tactical or checkmate puzzle attempt for weakness analysis.",
+      "type": "object",
+      "properties": {
+        "puzzleId": { "type": "string" },
+        "theme": { "type": "string" },
+        "difficulty": { "type": "integer" },
+        "solved": { "type": "boolean" },
+        "timeTakenMs": { "type": "integer" },
+        "hintsUsed": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["puzzleId", "theme", "difficulty", "solved", "timeTakenMs", "hintsUsed", "createdAt"]
+    },
+    "SavedGame": {
+      "title": "SavedGame",
+      "description": "Completed or imported chess game with PGN, engine stats, and coach summary.",
+      "type": "object",
+      "properties": {
+        "pgn": { "type": "string" },
+        "initialFen": { "type": "string" },
+        "playerColor": { "type": "string", "enum": ["WHITE", "BLACK"] },
+        "aiStyle": { "type": "string", "enum": ["AGGRESSIVE", "DEFENSIVE", "POSITIONAL", "TACTICAL", "ANALYSIS"] },
+        "aiElo": { "type": "integer" },
+        "result": { "type": "string", "enum": ["1-0", "0-1", "1/2-1/2", "*"] },
+        "terminationReason": { "type": "string" },
+        "accuracyPercent": { "type": "integer" },
+        "blunderCount": { "type": "integer" },
+        "mistakeCount": { "type": "integer" },
+        "inaccuracyCount": { "type": "integer" },
+        "analysisSummary": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "pgn", "initialFen", "playerColor", "aiStyle", "aiElo", "result",
+        "terminationReason", "accuracyPercent", "blunderCount", "mistakeCount",
+        "inaccuracyCount", "analysisSummary", "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Player profile document isolated per authenticated Google user."
+    },
+    "/users/{userId}/lessonProgress/{topicId}": {
+      "schema": { "$ref": "#/entities/LessonProgress" },
+      "description": "Per-topic mastery and verification status for the player."
+    },
+    "/users/{userId}/puzzleAttempts/{attemptId}": {
+      "schema": { "$ref": "#/entities/PuzzleAttempt" },
+      "description": "Historical puzzle solving attempts for tactical weakness recommendations."
+    },
+    "/users/{userId}/games/{gameId}": {
+      "schema": { "$ref": "#/entities/SavedGame" },
+      "description": "Saved chess games with PGN and post-game engine/coach analysis summaries."
+    }
+  }
+}

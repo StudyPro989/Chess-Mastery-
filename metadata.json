@@ -1,0 +1,6 @@
+{
+  "name": "Chess Mastery",
+  "description": "Personal chess coaching academy featuring an interactive 7-step thinking trainer, FIDE rules and search engine, opening explorer, checkmate and endgame drills, mind map, and AI game analysis.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
