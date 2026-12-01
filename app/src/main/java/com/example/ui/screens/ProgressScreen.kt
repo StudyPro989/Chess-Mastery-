@@ -64,7 +64,8 @@ fun ProgressScreen(
     onSelectDailyTarget: (Int) -> Unit,
     onStartRecommended: (MindMapTopic) -> Unit,
     onSignOut: (() -> Unit)?,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onOpenKeySettings: () -> Unit = {}
 ) {
     val profile = uiState.profile
     var showThemeDialog by remember { mutableStateOf(false) }
@@ -220,7 +221,16 @@ fun ProgressScreen(
                 AiProviderToggle(
                     selected = uiState.aiProvider,
                     groqConfigured = uiState.groqConfigured,
-                    onSelect = onSelectAiProvider
+                    geminiConfigured = uiState.geminiConfigured,
+                    onSelect = onSelectAiProvider,
+                    onOpenKeySettings = onOpenKeySettings
+                )
+                Spacer(Modifier.height(8.dp))
+                GoldOutlinedButton(
+                    text = "Configure AI API Keys (Groq / Gemini)",
+                    onClick = onOpenKeySettings,
+                    modifier = Modifier.fillMaxWidth(),
+                    testTag = "settings_ai_keys_button"
                 )
                 Spacer(Modifier.height(12.dp))
                 Text("Daily Target (Minutes)", style = MaterialTheme.typography.bodyMedium, color = IvoryText)

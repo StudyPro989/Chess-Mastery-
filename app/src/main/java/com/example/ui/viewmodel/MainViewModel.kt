@@ -40,6 +40,7 @@ data class AcademyUiState(
     val boardTheme: ChessBoardTheme = ChessBoardTheme.OBSIDIAN_GOLD,
     val aiProvider: AiCoachProvider = AiCoachProvider.GEMINI,
     val groqConfigured: Boolean = false,
+    val geminiConfigured: Boolean = true,
     val errorMessage: String? = null,
     val statusBanner: String? = null
 ) {
@@ -121,7 +122,10 @@ class MainViewModel(
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(
-        AcademyUiState(groqConfigured = aiCoachService.isGroqConfigured())
+        AcademyUiState(
+            groqConfigured = aiCoachService.isGroqConfigured(),
+            geminiConfigured = aiCoachService.isGeminiAvailable()
+        )
     )
     val uiState: StateFlow<AcademyUiState> = _uiState.asStateFlow()
 
@@ -199,6 +203,21 @@ class MainViewModel(
         _uiState.update { it.copy(aiProvider = provider) }
         viewModelScope.launch {
             repository.updateProfileFields(userId, mapOf("preferredAiProvider" to provider.name))
+        }
+    }
+
+    fun currentGroqKey(): String = aiCoachService.getGroqApiKey()
+
+    fun currentGeminiKey(): String = aiCoachService.getGeminiApiKey()
+
+    fun saveAiKeys(groqKey: String, geminiKey: String) {
+        aiCoachService.saveApiKeys(groqKey, geminiKey)
+        _uiState.update {
+            it.copy(
+                groqConfigured = aiCoachService.isGroqConfigured(),
+                geminiConfigured = aiCoachService.isGeminiAvailable(),
+                statusBanner = "AI coach keys updated on device."
+            )
         }
     }
 

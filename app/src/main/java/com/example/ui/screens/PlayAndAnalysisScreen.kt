@@ -91,7 +91,9 @@ fun PlayAndAnalysisScreen(
     onChangeBoardTheme: (ChessBoardTheme) -> Unit,
     onSelectAiProvider: (AiCoachProvider) -> Unit,
     onOpenRecommendedLesson: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    geminiConfigured: Boolean = true,
+    onOpenKeySettings: (() -> Unit)? = null
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     var showThemeDialog by remember { mutableStateOf(false) }
@@ -199,7 +201,9 @@ fun PlayAndAnalysisScreen(
                                     state = state,
                                     aiProvider = aiProvider,
                                     groqConfigured = groqConfigured,
+                                    geminiConfigured = geminiConfigured,
                                     onSelectAiProvider = onSelectAiProvider,
+                                    onOpenKeySettings = onOpenKeySettings,
                                     onRunAnalysis = { viewModel.runFullGameAnalysis(aiProvider, saveResultToCloud = true, profile = userProfile) },
                                     onSelectPly = { ply -> viewModel.selectAnalysisPly(ply, aiProvider) },
                                     onRetryAi = { ply -> viewModel.fetchAiCoachExplanationForPly(ply, aiProvider) },
@@ -237,7 +241,9 @@ fun PlayAndAnalysisScreen(
                                 state = state,
                                 aiProvider = aiProvider,
                                 groqConfigured = groqConfigured,
+                                geminiConfigured = geminiConfigured,
                                 onSelectAiProvider = onSelectAiProvider,
+                                onOpenKeySettings = onOpenKeySettings,
                                 onRunAnalysis = { viewModel.runFullGameAnalysis(aiProvider, saveResultToCloud = true, profile = userProfile) },
                                 onSelectPly = { ply -> viewModel.selectAnalysisPly(ply, aiProvider) },
                                 onRetryAi = { ply -> viewModel.fetchAiCoachExplanationForPly(ply, aiProvider) },
@@ -289,20 +295,21 @@ private fun BoardPane(
             verticalAlignment = Alignment.CenterVertically
         ) {
             val statusText = when {
-                state.isAiThinking -> "Academy AI is calculating..."
+                state.isAiThinking -> "Coach AI is thinking..."
                 state.termination !is GameTermination.InProgress -> state.termination.label()
+                state.moveHistory.isEmpty() && activeTab == "PLAY" -> "Your move — tap or drag a piece"
                 displayedBoard.sideToMove == PieceColor.WHITE -> "White to move"
                 else -> "Black to move"
             }
-            Text(statusText, style = MaterialTheme.typography.titleSmall, color = ChampagneGold)
+            Text(statusText, style = MaterialTheme.typography.titleSmall, color = ChampagneGold, modifier = Modifier.weight(1f))
             Row {
-                IconButton(onClick = onUndo, modifier = Modifier.testTag("play_undo_button")) {
+                IconButton(onClick = onUndo, modifier = Modifier.size(48.dp).testTag("play_undo_button")) {
                     Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = "Undo move", tint = IvoryText)
                 }
-                IconButton(onClick = onFlip, modifier = Modifier.testTag("play_flip_button")) {
+                IconButton(onClick = onFlip, modifier = Modifier.size(48.dp).testTag("play_flip_button")) {
                     Icon(Icons.Filled.FlipCameraAndroid, contentDescription = "Flip board", tint = IvoryText)
                 }
-                IconButton(onClick = onNewGame, modifier = Modifier.testTag("play_restart_button")) {
+                IconButton(onClick = onNewGame, modifier = Modifier.size(48.dp).testTag("play_restart_button")) {
                     Icon(Icons.Filled.Refresh, contentDescription = "Restart game", tint = MetallicGold)
                 }
             }
@@ -439,7 +446,9 @@ private fun AnalysisPane(
     state: PlayUiState,
     aiProvider: AiCoachProvider,
     groqConfigured: Boolean,
+    geminiConfigured: Boolean,
     onSelectAiProvider: (AiCoachProvider) -> Unit,
+    onOpenKeySettings: (() -> Unit)?,
     onRunAnalysis: () -> Unit,
     onSelectPly: (Int) -> Unit,
     onRetryAi: (Int) -> Unit,
@@ -448,7 +457,9 @@ private fun AnalysisPane(
     AiProviderToggle(
         selected = aiProvider,
         groqConfigured = groqConfigured,
-        onSelect = onSelectAiProvider
+        geminiConfigured = geminiConfigured,
+        onSelect = onSelectAiProvider,
+        onOpenKeySettings = onOpenKeySettings
     )
 
     if (state.isAnalyzingGame) {
@@ -468,7 +479,11 @@ private fun AnalysisPane(
             Spacer(Modifier.height(6.dp))
             Text("Post-Game Analysis & Coach", style = MaterialTheme.typography.titleMedium, color = IvoryText)
             Text(
-                "Run deterministic engine evaluation across every move, identify turning points, and get structured Gemini/Groq coaching.",
+                if (state.moveHistory.isEmpty()) {
+                    "Play a few moves in Play & Train (or import a PGN with the </> icon above), then come back here for a full move-by-move coaching breakdown."
+                } else {
+                    "Check every move's accuracy, spot key turning points, and get clear Gemini or Groq coaching."
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = WarmGrey
             )
@@ -610,7 +625,12 @@ private fun AnalysisPane(
             } else if (state.aiReviewError != null) {
                 Text(state.aiReviewError, style = MaterialTheme.typography.bodySmall, color = EvalBlunder)
                 Spacer(Modifier.height(6.dp))
-                GoldOutlinedButton(text = "Retry AI Coach", onClick = { onRetryAi(focused.plyIndex) })
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    GoldOutlinedButton(text = "Retry AI Coach", onClick = { onRetryAi(focused.plyIndex) })
+                    if (onOpenKeySettings != null) {
+                        GoldOutlinedButton(text = "AI Keys", onClick = onOpenKeySettings)
+                    }
+                }
             }
 
             Spacer(Modifier.height(10.dp))

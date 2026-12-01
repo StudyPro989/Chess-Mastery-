@@ -73,7 +73,9 @@ fun ThinkCoachScreen(
     groqConfigured: Boolean,
     onSelectAiProvider: (AiCoachProvider) -> Unit,
     onExerciseCompleted: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    geminiConfigured: Boolean = true,
+    onOpenKeySettings: (() -> Unit)? = null
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val scenario = state.scenario
@@ -90,11 +92,18 @@ fun ThinkCoachScreen(
                 Column {
                     Text("THINK BEFORE YOU MOVE", style = MaterialTheme.typography.labelMedium, color = MetallicGold)
                     Text("7-Step Personal Chess Coach", style = MaterialTheme.typography.headlineSmall, color = IvoryText)
+                    Text(
+                        text = "Follow 7 quick questions before you move to build calm, Grandmaster-style calculation.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = WarmGrey
+                    )
                     Spacer(Modifier.height(8.dp))
                     AiProviderToggle(
                         selected = aiProvider,
                         groqConfigured = groqConfigured,
-                        onSelect = onSelectAiProvider
+                        geminiConfigured = geminiConfigured,
+                        onSelect = onSelectAiProvider,
+                        onOpenKeySettings = onOpenKeySettings
                     )
                 }
             }
@@ -181,13 +190,13 @@ fun ThinkCoachScreen(
                             ThinkBoardSection(state, boardTheme, viewModel, aiProvider, onExerciseCompleted)
                         }
                         Column(modifier = Modifier.weight(1.1f)) {
-                            ThinkStepCard(state, viewModel, aiProvider, onExerciseCompleted)
+                            ThinkStepCard(state, viewModel, aiProvider, onExerciseCompleted, onOpenKeySettings)
                         }
                     }
                 } else {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         ThinkBoardSection(state, boardTheme, viewModel, aiProvider, onExerciseCompleted)
-                        ThinkStepCard(state, viewModel, aiProvider, onExerciseCompleted)
+                        ThinkStepCard(state, viewModel, aiProvider, onExerciseCompleted, onOpenKeySettings)
                     }
                 }
             }
@@ -240,7 +249,8 @@ private fun ThinkStepCard(
     state: com.example.ui.viewmodel.ThinkCoachUiState,
     viewModel: ThinkCoachViewModel,
     aiProvider: AiCoachProvider,
-    onExerciseCompleted: () -> Unit
+    onExerciseCompleted: () -> Unit,
+    onOpenKeySettings: (() -> Unit)? = null
 ) {
     val scenario = state.scenario
     AcademyCard(accentBorder = true, modifier = Modifier.fillMaxWidth()) {
@@ -456,16 +466,16 @@ private fun ThinkStepCard(
             ThinkStep.STEP_7_FEEDBACK -> {
                 val playedBest = state.chosenMoveSan?.trimEnd('+', '#') == scenario.bestMoveSan.trimEnd('+', '#')
                 Surface(
-                    color = if (playedBest) EvalBest.copy(alpha = 0.14f) else EvalBlunder.copy(alpha = 0.14f),
-                    border = BorderStroke(1.dp, if (playedBest) EvalBest else EvalBlunder),
+                    color = if (playedBest) EvalBest.copy(alpha = 0.14f) else DeepGoldContainer,
+                    border = BorderStroke(1.dp, if (playedBest) EvalBest else MetallicGold),
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(12.dp)) {
                         Text(
-                            text = if (playedBest) "Excellent Choice: ${state.chosenMoveSan}" else "You Played ${state.chosenMoveSan} • Best: ${scenario.bestMoveSan}",
+                            text = if (playedBest) "Great Decision: ${state.chosenMoveSan}" else "Good Try (${state.chosenMoveSan}) • Strongest Move: ${scenario.bestMoveSan}",
                             style = MaterialTheme.typography.titleSmall,
-                            color = if (playedBest) EvalBest else IvoryText,
+                            color = if (playedBest) EvalBest else ChampagneGold,
                             fontWeight = FontWeight.Bold
                         )
                         if (state.engineEvalFormatted.isNotBlank()) {
@@ -492,6 +502,13 @@ private fun ThinkStepCard(
                     FeedbackSection("Pattern Habit", fb.patternRecognitionTip)
                 } else if (state.aiFeedbackError != null) {
                     Text(state.aiFeedbackError, style = MaterialTheme.typography.bodySmall, color = EvalBlunder)
+                    if (onOpenKeySettings != null) {
+                        Spacer(Modifier.height(6.dp))
+                        GoldOutlinedButton(
+                            text = "Configure AI Keys",
+                            onClick = onOpenKeySettings
+                        )
+                    }
                 }
 
                 Spacer(Modifier.height(10.dp))

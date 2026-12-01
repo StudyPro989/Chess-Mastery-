@@ -1,10 +1,15 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -50,10 +55,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -68,7 +75,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.example.curriculum.EndgameAndCoachData
-import com.example.curriculum.MindMapBranch
 import com.example.curriculum.MindMapTopic
 import com.example.data.LessonStatus
 import com.example.ui.components.AcademyCard
@@ -104,6 +110,14 @@ fun ChessMindMapScreen(
 
     var zoom by remember { mutableFloatStateOf(1f) }
     var panOffset by remember { mutableStateOf(Offset.Zero) }
+    var nodeOffsets by remember { mutableStateOf<Map<String, Offset>>(emptyMap()) }
+    val latestZoom by rememberUpdatedState(zoom)
+
+    fun moveNode(key: String, dragDeltaPx: Offset) {
+        val scaled = dragDeltaPx / latestZoom.coerceAtLeast(0.5f)
+        val cur = nodeOffsets[key] ?: Offset.Zero
+        nodeOffsets = nodeOffsets + (key to (cur + scaled))
+    }
 
     Scaffold(
         containerColor = ObsidianBlack,
@@ -177,6 +191,7 @@ fun ChessMindMapScreen(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
+                        .clipToBounds()
                         .background(ObsidianBlack)
                         .pointerInput(Unit) {
                             detectTransformGestures { _, pan, zoomChange, _ ->
@@ -188,7 +203,8 @@ fun ChessMindMapScreen(
                     val density = LocalDensity.current
                     val canvasWidthPx = with(density) { maxWidth.toPx() }
                     val canvasHeightPx = with(density) { maxHeight.toPx() }
-                    val centerPx = Offset(canvasWidthPx / 2f, canvasHeightPx / 2f)
+                    val baseCenterPx = Offset(canvasWidthPx / 2f, canvasHeightPx / 2f)
+                    val hubCenter = baseCenterPx + (nodeOffsets["CENTER"] ?: Offset.Zero)
                     val radiusPx = minOf(canvasWidthPx, canvasHeightPx) * 0.34f
 
                     Box(
@@ -201,18 +217,19 @@ fun ChessMindMapScreen(
                                 translationY = panOffset.y
                             )
                     ) {
-                        // Draw Gold Branch Connections
+                        // Draw Gold Branch Connections following live dragged positions
                         Canvas(modifier = Modifier.fillMaxSize()) {
                             branches.forEachIndexed { idx, branch ->
                                 val angle = (idx.toFloat() / branches.size.toFloat()) * 2f * PI.toFloat() - (PI.toFloat() / 2f)
-                                val bx = centerPx.x + radiusPx * cos(angle)
-                                val by = centerPx.y + radiusPx * sin(angle)
+                                val branchDrag = nodeOffsets["BRANCH_${branch.id}"] ?: Offset.Zero
+                                val bx = baseCenterPx.x + radiusPx * cos(angle) + branchDrag.x
+                                val by = baseCenterPx.y + radiusPx * sin(angle) + branchDrag.y
                                 val isExpanded = branch.id in expandedBranchIds
 
                                 val branchPath = Path().apply {
-                                    moveTo(centerPx.x, centerPx.y)
-                                    val cx = (centerPx.x + bx) / 2f
-                                    val cy = centerPx.y
+                                    moveTo(hubCenter.x, hubCenter.y)
+                                    val cx = (hubCenter.x + bx) / 2f
+                                    val cy = hubCenter.y
                                     quadraticTo(cx, cy, bx, by)
                                 }
                                 drawPath(
@@ -224,11 +241,12 @@ fun ChessMindMapScreen(
                                 if (isExpanded) {
                                     val topicCount = branch.topics.size
                                     val subRadius = radiusPx * 0.44f
-                                    branch.topics.forEachIndexed { tIdx, _ ->
+                                    branch.topics.forEachIndexed { tIdx, topic ->
                                         val spread = 0.85f
                                         val subAngle = angle + ((tIdx - (topicCount - 1) / 2f) * (spread / maxOf(1, topicCount - 1)))
-                                        val tx = bx + subRadius * cos(subAngle)
-                                        val ty = by + subRadius * sin(subAngle)
+                                        val topicDrag = nodeOffsets["TOPIC_${topic.id}"] ?: Offset.Zero
+                                        val tx = bx + subRadius * cos(subAngle) + topicDrag.x
+                                        val ty = by + subRadius * sin(subAngle) + topicDrag.y
                                         drawLine(
                                             color = ChampagneGold.copy(alpha = 0.45f),
                                             start = Offset(bx, by),
@@ -240,7 +258,7 @@ fun ChessMindMapScreen(
                             }
                         }
 
-                        // Central CHESS MASTERY node
+                        // Central CHESS MASTERY node (draggable & clickable)
                         val centralW = 124.dp
                         val centralH = 56.dp
                         val cwPx = with(density) { centralW.toPx() }
@@ -252,7 +270,13 @@ fun ChessMindMapScreen(
                             modifier = Modifier
                                 .size(centralW, centralH)
                                 .offset {
-                                    IntOffset((centerPx.x - cwPx / 2f).roundToInt(), (centerPx.y - chPx / 2f).roundToInt())
+                                    IntOffset((hubCenter.x - cwPx / 2f).roundToInt(), (hubCenter.y - chPx / 2f).roundToInt())
+                                }
+                                .pointerInput("CENTER") {
+                                    detectDragGestures { change, dragAmount ->
+                                        change.consume()
+                                        moveNode("CENTER", dragAmount)
+                                    }
                                 }
                                 .clickable {
                                     expandedBranchIds = if (expandedBranchIds.isEmpty()) branches.map { it.id }.toSet() else emptySet()
@@ -270,7 +294,7 @@ fun ChessMindMapScreen(
                             }
                         }
 
-                        // 8 Branch Nodes + Expanded Sub-Topic Nodes
+                        // 8 Draggable Branch Nodes + Expanded Draggable Sub-Topic Nodes
                         val branchW = 112.dp
                         val branchH = 44.dp
                         val bwPx = with(density) { branchW.toPx() }
@@ -278,8 +302,10 @@ fun ChessMindMapScreen(
 
                         branches.forEachIndexed { idx, branch ->
                             val angle = (idx.toFloat() / branches.size.toFloat()) * 2f * PI.toFloat() - (PI.toFloat() / 2f)
-                            val bx = centerPx.x + radiusPx * cos(angle)
-                            val by = centerPx.y + radiusPx * sin(angle)
+                            val branchKey = "BRANCH_${branch.id}"
+                            val branchDrag = nodeOffsets[branchKey] ?: Offset.Zero
+                            val bx = baseCenterPx.x + radiusPx * cos(angle) + branchDrag.x
+                            val by = baseCenterPx.y + radiusPx * sin(angle) + branchDrag.y
                             val isExpanded = branch.id in expandedBranchIds
                             val completedCount = branch.topics.count { topicStatusProvider(it) == LessonStatus.COMPLETED }
 
@@ -290,6 +316,12 @@ fun ChessMindMapScreen(
                                 modifier = Modifier
                                     .size(branchW, branchH)
                                     .offset { IntOffset((bx - bwPx / 2f).roundToInt(), (by - bhPx / 2f).roundToInt()) }
+                                    .pointerInput(branchKey) {
+                                        detectDragGestures { change, dragAmount ->
+                                            change.consume()
+                                            moveNode(branchKey, dragAmount)
+                                        }
+                                    }
                                     .clickable {
                                         expandedBranchIds = if (isExpanded) expandedBranchIds - branch.id else expandedBranchIds + branch.id
                                         selectedBranchId = branch.id
@@ -327,8 +359,10 @@ fun ChessMindMapScreen(
                                 branch.topics.forEachIndexed { tIdx, topic ->
                                     val spread = 0.85f
                                     val subAngle = angle + ((tIdx - (topicCount - 1) / 2f) * (spread / maxOf(1, topicCount - 1)))
-                                    val tx = bx + subRadius * cos(subAngle)
-                                    val ty = by + subRadius * sin(subAngle)
+                                    val topicKey = "TOPIC_${topic.id}"
+                                    val topicDrag = nodeOffsets[topicKey] ?: Offset.Zero
+                                    val tx = bx + subRadius * cos(subAngle) + topicDrag.x
+                                    val ty = by + subRadius * sin(subAngle) + topicDrag.y
                                     val status = topicStatusProvider(topic)
                                     val isRec = topic.id == recommendedTopicId
                                     val borderCol = when {
@@ -344,6 +378,12 @@ fun ChessMindMapScreen(
                                         modifier = Modifier
                                             .size(topicW, topicH)
                                             .offset { IntOffset((tx - twPx / 2f).roundToInt(), (ty - thPx / 2f).roundToInt()) }
+                                            .pointerInput(topicKey) {
+                                                detectDragGestures { change, dragAmount ->
+                                                    change.consume()
+                                                    moveNode(topicKey, dragAmount)
+                                                }
+                                            }
                                             .clickable { selectedTopic = topic }
                                             .testTag("topic_node_${topic.id}")
                                     ) {
@@ -362,6 +402,23 @@ fun ChessMindMapScreen(
                         }
                     }
 
+                    // Drag/zoom hint pill
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = CharcoalSlate.copy(alpha = 0.90f),
+                        border = BorderStroke(1.dp, HairlineBorder),
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(12.dp)
+                    ) {
+                        Text(
+                            text = "Drag any node to arrange • Tap a topic to open",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = WarmGrey,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                        )
+                    }
+
                     // Zoom / Reset Controls
                     Column(
                         modifier = Modifier
@@ -374,6 +431,7 @@ fun ChessMindMapScreen(
                         ZoomControlButton(Icons.Filled.CenterFocusStrong, "Reset view") {
                             zoom = 1f
                             panOffset = Offset.Zero
+                            nodeOffsets = emptyMap()
                         }
                     }
                 }
@@ -428,29 +486,44 @@ fun ChessMindMapScreen(
             }
 
             // Bottom Selected Topic Launch Bar
-            val activeTopic = selectedTopic
-            if (activeTopic != null) {
-                val status = topicStatusProvider(activeTopic)
-                AcademyCard(
-                    accentBorder = true,
-                    modifier = Modifier.fillMaxWidth().padding(12.dp)
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "PHASE ${activeTopic.phaseNumber} • ${status.name.replace('_', ' ')}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MetallicGold
+            AnimatedVisibility(
+                visible = selectedTopic != null,
+                enter = fadeIn() + expandVertically(),
+                exit = fadeOut() + shrinkVertically()
+            ) {
+                val activeTopic = selectedTopic
+                if (activeTopic != null) {
+                    val status = topicStatusProvider(activeTopic)
+                    val friendlyStatus = when (status) {
+                        LessonStatus.COMPLETED -> "Completed"
+                        LessonStatus.IN_PROGRESS -> "Ready to Learn"
+                        LessonStatus.LOCKED -> "Up Next"
+                    }
+                    AcademyCard(
+                        accentBorder = true,
+                        modifier = Modifier.fillMaxWidth().padding(12.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "STEP ${activeTopic.phaseNumber} • $friendlyStatus",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MetallicGold
+                                )
+                                Text(activeTopic.title, style = MaterialTheme.typography.titleMedium, color = IvoryText)
+                                Text(activeTopic.summary, style = MaterialTheme.typography.bodySmall, color = WarmGrey)
+                            }
+                            Spacer(Modifier.width(10.dp))
+                            GoldPrimaryButton(
+                                text = if (status == LessonStatus.LOCKED) "Preview" else "Open Lesson",
+                                onClick = { onOpenTopic(activeTopic) },
+                                testTag = "mind_map_open_topic_button"
                             )
-                            Text(activeTopic.title, style = MaterialTheme.typography.titleMedium, color = IvoryText)
-                            Text(activeTopic.summary, style = MaterialTheme.typography.bodySmall, color = WarmGrey)
                         }
-                        Spacer(Modifier.width(10.dp))
-                        GoldPrimaryButton(
-                            text = if (status == LessonStatus.LOCKED) "Preview" else "Open Lesson",
-                            onClick = { onOpenTopic(activeTopic) },
-                            testTag = "mind_map_open_topic_button"
-                        )
                     }
                 }
             }
@@ -490,7 +563,7 @@ private fun ZoomControlButton(
         shape = CircleShape,
         color = CharcoalSlate.copy(alpha = 0.92f),
         border = BorderStroke(1.dp, MetallicGold.copy(alpha = 0.45f)),
-        modifier = Modifier.size(44.dp)
+        modifier = Modifier.size(48.dp)
     ) {
         Box(contentAlignment = Alignment.Center) {
             Icon(icon, contentDescription = description, tint = ChampagneGold, modifier = Modifier.size(20.dp))

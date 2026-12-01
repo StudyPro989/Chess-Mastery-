@@ -56,6 +56,7 @@ import com.example.data.configureAppCheck
 import com.example.data.isFirebaseAvailable
 import com.example.data.onGoogleSignInClicked
 import com.example.data.signOut
+import com.example.ui.components.AiKeysConfigDialog
 import com.example.ui.components.AuthScreen
 import com.example.ui.screens.AcademyHubScreen
 import com.example.ui.screens.AcademySubModule
@@ -192,7 +193,7 @@ fun ChessMasteryApp(
 ) {
     val context = LocalContext.current
     val repository = remember(userId) { AcademyRepository(context) }
-    val aiCoachService = remember { AiCoachService() }
+    val aiCoachService = remember(context) { AiCoachService(context) }
 
     val mainViewModel: MainViewModel = viewModel(
         key = "main_$userId",
@@ -213,6 +214,17 @@ fun ChessMasteryApp(
     var activeHub by rememberSaveable { mutableStateOf(MainHub.HOME) }
     var academySubModule by rememberSaveable { mutableStateOf(AcademySubModule.HUB) }
     var selectedTopicTargetId by rememberSaveable { mutableStateOf<String?>(null) }
+    var showAiKeysDialog by remember { mutableStateOf(false) }
+
+    if (showAiKeysDialog) {
+        AiKeysConfigDialog(
+            initialGroqKey = mainViewModel.currentGroqKey(),
+            initialGeminiKey = mainViewModel.currentGeminiKey(),
+            firebaseConfigured = isFirebaseAvailable(context),
+            onSave = mainViewModel::saveAiKeys,
+            onDismiss = { showAiKeysDialog = false }
+        )
+    }
 
     LaunchedEffect(uiState.statusBanner) {
         val msg = uiState.statusBanner
@@ -362,7 +374,9 @@ fun ChessMasteryApp(
                             boardTheme = uiState.boardTheme,
                             aiProvider = uiState.aiProvider,
                             groqConfigured = uiState.groqConfigured,
+                            geminiConfigured = uiState.geminiConfigured,
                             onSelectAiProvider = mainViewModel::setAiProvider,
+                            onOpenKeySettings = { showAiKeysDialog = true },
                             onExerciseCompleted = {
                                 val topicId = if (thinkCoachViewModel.uiState.value.scenario.id == "think_beginner_01") {
                                     "think_threats"
@@ -378,9 +392,11 @@ fun ChessMasteryApp(
                             boardTheme = uiState.boardTheme,
                             aiProvider = uiState.aiProvider,
                             groqConfigured = uiState.groqConfigured,
+                            geminiConfigured = uiState.geminiConfigured,
                             userProfile = uiState.profile,
                             onChangeBoardTheme = mainViewModel::setBoardTheme,
                             onSelectAiProvider = mainViewModel::setAiProvider,
+                            onOpenKeySettings = { showAiKeysDialog = true },
                             onOpenRecommendedLesson = { category ->
                                 activeHub = MainHub.ACADEMY
                                 academySubModule = when (category) {
@@ -454,7 +470,8 @@ fun ChessMasteryApp(
                             onSelectAiProvider = mainViewModel::setAiProvider,
                             onSelectDailyTarget = mainViewModel::setDailyTargetMinutes,
                             onStartRecommended = ::openTopic,
-                            onSignOut = onSignOut
+                            onSignOut = onSignOut,
+                            onOpenKeySettings = { showAiKeysDialog = true }
                         )
                     }
                 }

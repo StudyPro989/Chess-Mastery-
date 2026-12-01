@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -21,17 +22,25 @@ import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.AccountTree
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -40,6 +49,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import java.util.Calendar
 import com.example.curriculum.MindMapTopic
 import com.example.data.SavedGame
 import com.example.ui.components.AcademyCard
@@ -75,43 +85,50 @@ fun DashboardScreen(
     val targetFraction = if (profile.dailyTargetMinutes > 0) {
         (profile.todayMinutes.toFloat() / profile.dailyTargetMinutes.toFloat()).coerceIn(0f, 1f)
     } else 0f
+    val remainingMinutes = (profile.dailyTargetMinutes - profile.todayMinutes).coerceAtLeast(0L)
+    var showQuickStartTip by rememberSaveable { mutableStateOf(true) }
+    val greetingPrefix = remember {
+        when (Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) {
+            in 5..11 -> "Good morning"
+            in 12..16 -> "Good afternoon"
+            in 17..21 -> "Good evening"
+            else -> "Welcome back"
+        }
+    }
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val isWide = maxWidth >= 720.dp
         LazyColumn(
             modifier = Modifier.fillMaxSize().testTag("dashboard_screen"),
             contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
             item {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Column(modifier = Modifier.widthIn(max = 920.dp).fillMaxWidth()) {
-                        Text(
-                            text = "WELCOME BACK, ${profile.displayName.uppercase()}",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MetallicGold
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Chess Mastery Academy",
-                                    style = MaterialTheme.typography.headlineMedium,
-                                    color = IvoryText
-                                )
-                                Text(
-                                    text = "Level: ${profile.chessLevel}",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = ChampagneGold
-                                )
-                            }
+                Column(modifier = Modifier.widthIn(max = 920.dp).fillMaxWidth()) {
+                    Text(
+                        text = "$greetingPrefix, ${profile.displayName}",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MetallicGold
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Chess Mastery Academy",
+                                style = MaterialTheme.typography.headlineMedium,
+                                color = IvoryText
+                            )
+                            Text(
+                                text = "${profile.chessLevel} • Ready for a few smart moves?",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = ChampagneGold
+                            )
+                        }
                             Surface(
                                 shape = RoundedCornerShape(10.dp),
                                 color = DeepGoldContainer,
@@ -137,6 +154,49 @@ fun DashboardScreen(
                             }
                         }
                     }
+            }
+
+            // Friendly Getting Started Guide for quick orientation
+            item {
+                AnimatedVisibility(visible = showQuickStartTip) {
+                    AcademyCard(modifier = Modifier.widthIn(max = 920.dp).fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                                Icon(
+                                    imageVector = Icons.Filled.Lightbulb,
+                                    contentDescription = "Quick start tip",
+                                    tint = MetallicGold,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = "How to grow fastest here",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = ChampagneGold
+                                )
+                            }
+                            IconButton(
+                                onClick = { showQuickStartTip = false },
+                                modifier = Modifier.size(48.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Close,
+                                    contentDescription = "Dismiss tip",
+                                    tint = WarmGrey,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                        Text(
+                            text = "Explore topics visually in the Mind Map, practice your 7-step thinking routine in Coach, and review your matches in Play.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = WarmGrey
+                        )
+                    }
                 }
             }
 
@@ -144,9 +204,9 @@ fun DashboardScreen(
             item {
                 AcademyCard(
                     accentBorder = true,
-                    modifier = Modifier.fillMaxWidth().widthIn(max = 920.dp)
+                    modifier = Modifier.widthIn(max = 920.dp).fillMaxWidth()
                 ) {
-                    Text("RECOMMENDED NEXT LESSON", style = MaterialTheme.typography.labelSmall, color = MetallicGold)
+                    Text("SUGGESTED NEXT STEP", style = MaterialTheme.typography.labelSmall, color = MetallicGold)
                     Spacer(Modifier.height(6.dp))
                     Text(recommended.title, style = MaterialTheme.typography.headlineSmall, color = IvoryText)
                     Spacer(Modifier.height(4.dp))
@@ -174,7 +234,7 @@ fun DashboardScreen(
 
             // Daily Target, Learning Streak, Total Training Time
             item {
-                AcademyCard(modifier = Modifier.fillMaxWidth().widthIn(max = 920.dp)) {
+                AcademyCard(modifier = Modifier.widthIn(max = 920.dp).fillMaxWidth()) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -187,6 +247,16 @@ fun DashboardScreen(
                             color = ChampagneGold
                         )
                     }
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = if (remainingMinutes == 0L) {
+                            "Daily goal reached — great consistency today!"
+                        } else {
+                            "$remainingMinutes min left to hit today's goal — every puzzle counts."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (remainingMinutes == 0L) EvalBest else WarmGrey
+                    )
                     Spacer(Modifier.height(8.dp))
                     LinearProgressIndicator(
                         progress = { targetFraction },
@@ -220,7 +290,7 @@ fun DashboardScreen(
                     }
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        text = "*Internal Academy Puzzle Rating tracks tactical training progress (distinct from official FIDE Elo).",
+                        text = "*Your in-app tactical progress score (separate from official FIDE Elo).",
                         style = MaterialTheme.typography.bodySmall,
                         color = WarmGrey
                     )
@@ -230,7 +300,7 @@ fun DashboardScreen(
             // Opening Prep + Endgame Progress
             item {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.widthIn(max = 920.dp).fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     AcademyCard(modifier = Modifier.weight(1f)) {
@@ -270,24 +340,26 @@ fun DashboardScreen(
 
             // Quick Access Training Hub
             item {
-                Text("Quick Training Launch", style = MaterialTheme.typography.titleMedium, color = IvoryText)
-                Spacer(Modifier.height(8.dp))
-                if (isWide) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                        QuickActionTile("Mind Map", "8-branch roadmap", Icons.Filled.AccountTree, onOpenMindMap, Modifier.weight(1f), "quick_mind_map")
-                        QuickActionTile("Think Coach", "7-step process", Icons.Filled.Psychology, onOpenThinkCoach, Modifier.weight(1f), "quick_think_coach")
-                        QuickActionTile("Practice Game", "Play AI / Guided", Icons.Filled.SportsEsports, onOpenPlayGame, Modifier.weight(1f), "quick_play_game")
-                        QuickActionTile("Daily Puzzle", "Sharpen vision", Icons.Filled.Bolt, onOpenDailyPuzzle, Modifier.weight(1f), "quick_daily_puzzle")
-                    }
-                } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(modifier = Modifier.widthIn(max = 920.dp).fillMaxWidth()) {
+                    Text("Jump Straight Into Training", style = MaterialTheme.typography.titleMedium, color = IvoryText)
+                    Spacer(Modifier.height(8.dp))
+                    if (isWide) {
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                            QuickActionTile("Mind Map", "8-branch roadmap", Icons.Filled.AccountTree, onOpenMindMap, Modifier.weight(1f), "quick_mind_map")
-                            QuickActionTile("Think Coach", "7-step process", Icons.Filled.Psychology, onOpenThinkCoach, Modifier.weight(1f), "quick_think_coach")
+                            QuickActionTile("Mind Map", "Visual roadmap", Icons.Filled.AccountTree, onOpenMindMap, Modifier.weight(1f), "quick_mind_map")
+                            QuickActionTile("Think Coach", "7-step guide", Icons.Filled.Psychology, onOpenThinkCoach, Modifier.weight(1f), "quick_think_coach")
+                            QuickActionTile("Play Chess", "AI & analysis", Icons.Filled.SportsEsports, onOpenPlayGame, Modifier.weight(1f), "quick_play_game")
+                            QuickActionTile("Daily Puzzle", "Spot tactics", Icons.Filled.Bolt, onOpenDailyPuzzle, Modifier.weight(1f), "quick_daily_puzzle")
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                            QuickActionTile("Practice Game", "Play AI / Guided", Icons.Filled.SportsEsports, onOpenPlayGame, Modifier.weight(1f), "quick_play_game")
-                            QuickActionTile("Daily Puzzle", "Sharpen vision", Icons.Filled.Bolt, onOpenDailyPuzzle, Modifier.weight(1f), "quick_daily_puzzle")
+                    } else {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                                QuickActionTile("Mind Map", "Visual roadmap", Icons.Filled.AccountTree, onOpenMindMap, Modifier.weight(1f), "quick_mind_map")
+                                QuickActionTile("Think Coach", "7-step guide", Icons.Filled.Psychology, onOpenThinkCoach, Modifier.weight(1f), "quick_think_coach")
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                                QuickActionTile("Play Chess", "AI & analysis", Icons.Filled.SportsEsports, onOpenPlayGame, Modifier.weight(1f), "quick_play_game")
+                                QuickActionTile("Daily Puzzle", "Spot tactics", Icons.Filled.Bolt, onOpenDailyPuzzle, Modifier.weight(1f), "quick_daily_puzzle")
+                            }
                         }
                     }
                 }
@@ -295,7 +367,7 @@ fun DashboardScreen(
 
             // Daily Improvement Summary
             item {
-                AcademyCard(modifier = Modifier.fillMaxWidth()) {
+                AcademyCard(modifier = Modifier.widthIn(max = 920.dp).fillMaxWidth()) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.AutoMirrored.Filled.TrendingUp, contentDescription = "Daily summary", tint = MetallicGold)
                         Spacer(Modifier.width(8.dp))
@@ -314,7 +386,7 @@ fun DashboardScreen(
 
             // Recent Games
             item {
-                AcademyCard(modifier = Modifier.fillMaxWidth()) {
+                AcademyCard(modifier = Modifier.widthIn(max = 920.dp).fillMaxWidth()) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,

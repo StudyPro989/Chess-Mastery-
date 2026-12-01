@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -29,7 +31,10 @@ import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.VerifiedUser
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -63,6 +68,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -104,6 +111,7 @@ fun AcademyCard(
             modifier = modifier,
             shape = RoundedCornerShape(16.dp),
             colors = CardDefaults.cardColors(containerColor = containerColor),
+            elevation = CardDefaults.cardElevation(defaultElevation = if (accentBorder) 4.dp else 2.dp),
             border = BorderStroke(1.dp, borderColor)
         ) {
             Column(modifier = Modifier.padding(16.dp), content = content)
@@ -113,6 +121,7 @@ fun AcademyCard(
             modifier = modifier,
             shape = RoundedCornerShape(16.dp),
             colors = CardDefaults.cardColors(containerColor = containerColor),
+            elevation = CardDefaults.cardElevation(defaultElevation = if (accentBorder) 4.dp else 1.dp),
             border = BorderStroke(1.dp, borderColor)
         ) {
             Column(modifier = Modifier.padding(16.dp), content = content)
@@ -228,15 +237,21 @@ fun EvalBar(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AiProviderToggle(
     selected: AiCoachProvider,
     groqConfigured: Boolean,
     onSelect: (AiCoachProvider) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    geminiConfigured: Boolean = true,
+    onOpenKeySettings: (() -> Unit)? = null
 ) {
     Column(modifier = modifier) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
             AiCoachProvider.entries.forEach { provider ->
                 val isSelected = selected == provider
                 FilterChip(
@@ -269,16 +284,163 @@ fun AiProviderToggle(
                     )
                 )
             }
+            if (onOpenKeySettings != null) {
+                FilterChip(
+                    selected = false,
+                    onClick = onOpenKeySettings,
+                    modifier = Modifier.testTag("open_ai_keys_chip"),
+                    label = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Filled.Key,
+                                contentDescription = "Configure AI Keys",
+                                tint = MetallicGold,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(Modifier.width(5.dp))
+                            Text("AI Keys", color = ChampagneGold, maxLines = 1)
+                        }
+                    },
+                    colors = FilterChipDefaults.filterChipColors(
+                        containerColor = ElevatedGraphite,
+                        labelColor = ChampagneGold
+                    ),
+                    border = FilterChipDefaults.filterChipBorder(
+                        enabled = true,
+                        selected = false,
+                        borderColor = MetallicGold.copy(alpha = 0.45f)
+                    )
+                )
+            }
         }
-        if (selected == AiCoachProvider.GROQ && !groqConfigured) {
+        val missingWarning = when {
+            selected == AiCoachProvider.GROQ && !groqConfigured ->
+                "Groq key not set yet. Tap AI Keys to paste your Groq API key or switch to Gemini."
+            selected == AiCoachProvider.GEMINI && !geminiConfigured ->
+                "Gemini requires Firebase or a personal Gemini API key on standalone APKs. Tap AI Keys to configure."
+            else -> null
+        }
+        if (missingWarning != null) {
             Spacer(Modifier.height(6.dp))
-            Text(
-                text = "Groq key not detected in Secrets panel yet—add GROQ_API_KEY in AI Studio Secrets or switch to Gemini.",
-                style = MaterialTheme.typography.bodySmall,
-                color = EvalInaccuracy
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = missingWarning,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = EvalInaccuracy,
+                    modifier = Modifier.weight(1f)
+                )
+                if (onOpenKeySettings != null) {
+                    TextButton(onClick = onOpenKeySettings) {
+                        Text("Set Keys", color = MetallicGold)
+                    }
+                }
+            }
         }
     }
+}
+
+@Composable
+fun AiKeysConfigDialog(
+    initialGroqKey: String,
+    initialGeminiKey: String,
+    firebaseConfigured: Boolean,
+    onSave: (groqKey: String, geminiKey: String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var groqInput by remember(initialGroqKey) { mutableStateOf(initialGroqKey) }
+    var geminiInput by remember(initialGeminiKey) { mutableStateOf(initialGeminiKey) }
+    var showGroq by remember { mutableStateOf(false) }
+    var showGemini by remember { mutableStateOf(false) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        modifier = Modifier.testTag("ai_keys_dialog"),
+        containerColor = CharcoalSlate,
+        title = {
+            Text("AI Coach API Keys", style = MaterialTheme.typography.headlineSmall, color = IvoryText)
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    text = if (firebaseConfigured) {
+                        "Firebase Gemini is enabled. You can also enter a Groq key or a personal Gemini key (stored privately on this device) as a backup."
+                    } else {
+                        "Standalone APK mode detected: paste your Groq API key and/or Gemini API key below to enable live AI coaching on your device."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = WarmGrey
+                )
+
+                OutlinedTextField(
+                    value = groqInput,
+                    onValueChange = { groqInput = it },
+                    label = { Text("Groq API Key (gsk_...)") },
+                    singleLine = true,
+                    visualTransformation = if (showGroq) VisualTransformation.None else PasswordVisualTransformation(),
+                    trailingIcon = {
+                        androidx.compose.material3.IconButton(onClick = { showGroq = !showGroq }) {
+                            Icon(
+                                imageVector = if (showGroq) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                                contentDescription = if (showGroq) "Hide Groq key" else "Show Groq key",
+                                tint = WarmGrey
+                            )
+                        }
+                    },
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = MetallicGold,
+                        unfocusedBorderColor = HairlineBorder,
+                        focusedTextColor = IvoryText,
+                        unfocusedTextColor = IvoryText
+                    ),
+                    modifier = Modifier.fillMaxWidth().testTag("groq_key_input")
+                )
+
+                OutlinedTextField(
+                    value = geminiInput,
+                    onValueChange = { geminiInput = it },
+                    label = { Text("Gemini API Key (AIza... optional if Firebase active)") },
+                    singleLine = true,
+                    visualTransformation = if (showGemini) VisualTransformation.None else PasswordVisualTransformation(),
+                    trailingIcon = {
+                        androidx.compose.material3.IconButton(onClick = { showGemini = !showGemini }) {
+                            Icon(
+                                imageVector = if (showGemini) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                                contentDescription = if (showGemini) "Hide Gemini key" else "Show Gemini key",
+                                tint = WarmGrey
+                            )
+                        }
+                    },
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = MetallicGold,
+                        unfocusedBorderColor = HairlineBorder,
+                        focusedTextColor = IvoryText,
+                        unfocusedTextColor = IvoryText
+                    ),
+                    modifier = Modifier.fillMaxWidth().testTag("gemini_key_input")
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    onSave(groqInput.trim(), geminiInput.trim())
+                    onDismiss()
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = MetallicGold, contentColor = ObsidianBlack),
+                modifier = Modifier.testTag("save_ai_keys_button")
+            ) {
+                Text("Save Keys", fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel", color = WarmGrey)
+            }
+        }
+    )
 }
 
 fun classificationColor(classification: MoveClassification): Color = when (classification) {
@@ -369,10 +531,15 @@ fun PgnFenDialog(
         onDismissRequest = onDismiss,
         containerColor = CharcoalSlate,
         title = {
-            Text("PGN & FEN Workspace", style = MaterialTheme.typography.headlineSmall, color = IvoryText)
+            Text("Import or Share Game (PGN / FEN)", style = MaterialTheme.typography.headlineSmall, color = IvoryText)
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "FEN saves a single board position; PGN saves all game moves. Paste either below or tap Copy to share.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = WarmGrey
+                )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf("FEN", "PGN").forEach { tab ->
                         val selected = mode == tab
