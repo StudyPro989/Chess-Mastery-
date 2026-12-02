@@ -102,7 +102,7 @@ fun AcademyHubScreen(
                         )
                         AcademyModuleCard(
                             title = "Tactical Trainer",
-                            subtitle = "Daily, timed & adaptive puzzles across 10 themes",
+                            subtitle = "Puzzle Rush, Sandbox & special tactics across 13 themes",
                             badge = "${uiState.profile.puzzlesSolved} SOLVED",
                             icon = Icons.Filled.Bolt,
                             onClick = { onSelectModule(AcademySubModule.TACTICS) },
@@ -171,7 +171,7 @@ fun AcademyHubScreen(
                         )
                         AcademyModuleCard(
                             title = "Tactical Trainer",
-                            subtitle = "Daily, timed & adaptive puzzles across 10 themes",
+                            subtitle = "Puzzle Rush, Sandbox & special tactics across 13 themes",
                             badge = "${uiState.profile.puzzlesSolved} SOLVED",
                             icon = Icons.Filled.Bolt,
                             onClick = { onSelectModule(AcademySubModule.TACTICS) },

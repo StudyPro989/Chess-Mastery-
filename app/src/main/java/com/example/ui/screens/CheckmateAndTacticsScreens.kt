@@ -1,5 +1,10 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.scaleIn
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -15,16 +20,15 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.LocalFireDepartment
-import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -37,7 +41,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -52,8 +55,8 @@ import com.example.chess.ChessMoveGenerator
 import com.example.chess.GameTermination
 import com.example.chess.PgnCodec
 import com.example.chess.PieceColor
+import com.example.chess.Square
 import com.example.curriculum.CheckmatePatternEntry
-import com.example.curriculum.TacticalPuzzleEntry
 import com.example.curriculum.TacticsAndCheckmatesData
 import com.example.ui.components.AcademyCard
 import com.example.ui.components.GoldOutlinedButton
@@ -65,7 +68,6 @@ import com.example.ui.theme.CharcoalSlate
 import com.example.ui.theme.ChessBoardTheme
 import com.example.ui.theme.DeepGoldContainer
 import com.example.ui.theme.EvalBest
-import com.example.ui.theme.EvalBlunder
 import com.example.ui.theme.EvalInaccuracy
 import com.example.ui.theme.IvoryText
 import com.example.ui.theme.MetallicGold
@@ -97,39 +99,85 @@ fun CheckmateAcademyScreen(
             ChessBoardState.fromFen(if (demoMode) activePattern.demoFen else activePattern.puzzleFen)
         )
     }
+    var lastMove by remember(activePattern.id, demoMode) { mutableStateOf<ChessMove?>(null) }
+    var pendingReplyUci by remember(activePattern.id, demoMode) { mutableStateOf<String?>(null) }
+    var isPlayingDemo by remember(activePattern.id, demoMode) { mutableStateOf(false) }
+    var showVisualHint by remember(activePattern.id, demoMode) { mutableStateOf(false) }
     var stepIdx by remember(activePattern.id, demoMode) { mutableIntStateOf(0) }
     var feedback by remember(activePattern.id) { mutableStateOf<String?>(null) }
     var solved by remember(activePattern.id) { mutableStateOf(false) }
 
+    // Choreographed opponent forced reply animation
+    LaunchedEffect(pendingReplyUci, activePattern.id, demoMode) {
+        val replyUci = pendingReplyUci ?: return@LaunchedEffect
+        delay(420L)
+        val replyMove = ChessMoveGenerator.findMove(boardState, replyUci)
+        if (replyMove != null) {
+            boardState = boardState.applyMove(replyMove)
+            lastMove = replyMove
+            stepIdx += 1
+        }
+        pendingReplyUci = null
+    }
+
+    // Step-by-step animated Concept Demo playback
+    LaunchedEffect(isPlayingDemo, activePattern.id, demoMode) {
+        if (!isPlayingDemo || !demoMode) return@LaunchedEffect
+        var cur = ChessBoardState.fromFen(activePattern.demoFen)
+        boardState = cur
+        lastMove = null
+        delay(300L)
+        for (uci in activePattern.demoMovesUci) {
+            val mv = ChessMoveGenerator.findMove(cur, uci) ?: break
+            cur = cur.applyMove(mv)
+            boardState = cur
+            lastMove = mv
+            delay(650L)
+        }
+        isPlayingDemo = false
+    }
+
+    val expectedMoveUci = if (!demoMode && !solved && pendingReplyUci == null) {
+        activePattern.solutionMovesUci.getOrNull(stepIdx)
+    } else null
+
+    val visualHintArrow: Pair<Square, Square>? = remember(showVisualHint, expectedMoveUci) {
+        if (!showVisualHint || expectedMoveUci == null || expectedMoveUci.length < 4) null
+        else {
+            val f = Square.fromAlgebraic(expectedMoveUci.substring(0, 2))
+            val t = Square.fromAlgebraic(expectedMoveUci.substring(2, 4))
+            if (f != null && t != null) f to t else null
+        }
+    }
+    val highlightedSquares: Set<Square> = remember(visualHintArrow) {
+        visualHintArrow?.let { setOf(it.first, it.second) } ?: emptySet()
+    }
+
     val onBoardMove: (ChessMove) -> Unit = { move ->
-        val expectedUci = activePattern.solutionMovesUci.getOrNull(stepIdx)
-        val afterMove = boardState.applyMove(move)
-        val deliversFinalMate = stepIdx >= activePattern.solutionMovesUci.lastIndex &&
-            ChessMoveGenerator.gameTermination(afterMove) is GameTermination.Checkmate
-        if (move.toUci() == expectedUci || deliversFinalMate) {
-            var nextState = afterMove
-            var nextIdx = stepIdx + 1
-            if (nextIdx < activePattern.solutionMovesUci.size) {
-                val replyUci = activePattern.solutionMovesUci[nextIdx]
-                val replyMove = ChessMoveGenerator.findMove(nextState, replyUci)
-                if (replyMove != null) {
-                    nextState = nextState.applyMove(replyMove)
-                    nextIdx++
+        if (pendingReplyUci == null && !isPlayingDemo) {
+            val expectedUci = activePattern.solutionMovesUci.getOrNull(stepIdx)
+            val afterMove = boardState.applyMove(move)
+            val deliversFinalMate = stepIdx >= activePattern.solutionMovesUci.lastIndex &&
+                ChessMoveGenerator.gameTermination(afterMove) is GameTermination.Checkmate
+            if (move.toUci() == expectedUci || deliversFinalMate) {
+                boardState = afterMove
+                lastMove = move
+                showVisualHint = false
+                val nextIdx = stepIdx + 1
+                stepIdx = nextIdx
+                if (nextIdx >= activePattern.solutionMovesUci.size || deliversFinalMate) {
+                    solved = true
+                    feedback = "Checkmate Solved! ${activePattern.solutionExplanation}"
+                    onPatternCompleted(activePattern, true)
+                } else {
+                    feedback = "Forcing check! Opponent is forced to reply..."
+                    pendingReplyUci = activePattern.solutionMovesUci[nextIdx]
                 }
-            }
-            boardState = nextState
-            stepIdx = nextIdx
-            if (nextIdx >= activePattern.solutionMovesUci.size) {
-                solved = true
-                feedback = "Solved! ${activePattern.solutionExplanation}"
-                onPatternCompleted(activePattern, true)
             } else {
-                feedback = "Good move! Opponent forced to reply—finish the mate!"
+                val san = PgnCodec.toSan(boardState, move)
+                feedback = "Not $san — check escape squares and forcing checks around the enemy king."
+                onPatternCompleted(activePattern, false)
             }
-        } else {
-            val san = PgnCodec.toSan(boardState, move)
-            feedback = "Not $san — check escape squares and forcing checks around the enemy king."
-            onPatternCompleted(activePattern, false)
         }
     }
 
@@ -172,13 +220,20 @@ fun CheckmateAcademyScreen(
                             InteractiveChessboard(
                                 boardState = boardState,
                                 theme = boardTheme,
-                                interactive = !demoMode && !solved,
+                                interactive = !demoMode && !solved && pendingReplyUci == null,
+                                lastMove = lastMove,
+                                suggestedArrow = visualHintArrow,
+                                highlightedSquares = highlightedSquares,
                                 onMoveSelected = onBoardMove,
                                 modifier = Modifier.size(boardSize)
                             )
                             Spacer(Modifier.height(8.dp))
                             Text(
-                                text = if (demoMode) "Concept Demo Mode" else "${if (boardState.sideToMove == PieceColor.WHITE) "White" else "Black"} to mate",
+                                text = when {
+                                    demoMode -> if (isPlayingDemo) "Animating Concept Demo..." else "Concept Demo Mode"
+                                    pendingReplyUci != null -> "Opponent forced reply..."
+                                    else -> "${if (boardState.sideToMove == PieceColor.WHITE) "White" else "Black"} to mate"
+                                },
                                 style = MaterialTheme.typography.labelMedium,
                                 color = ChampagneGold
                             )
@@ -201,6 +256,9 @@ fun CheckmateAcademyScreen(
                                     stepIdx = 0
                                     feedback = null
                                     solved = false
+                                    lastMove = null
+                                    pendingReplyUci = null
+                                    showVisualHint = false
                                 }
                             )
                         }
@@ -208,21 +266,29 @@ fun CheckmateAcademyScreen(
                             CheckmatePatternDetailCard(
                                 activePattern = activePattern,
                                 demoMode = demoMode,
+                                isPlayingDemo = isPlayingDemo,
+                                showVisualHint = showVisualHint,
                                 solved = solved,
                                 feedback = feedback,
-                                onToggleDemo = { demoMode = !demoMode; stepIdx = 0; feedback = null },
-                                onPlayDemo = {
-                                    var st = ChessBoardState.fromFen(activePattern.demoFen)
-                                    activePattern.demoMovesUci.forEach { uci ->
-                                        ChessMoveGenerator.findMove(st, uci)?.let { st = st.applyMove(it) }
-                                    }
-                                    boardState = st
+                                onToggleDemo = {
+                                    demoMode = !demoMode
+                                    stepIdx = 0
+                                    feedback = null
+                                    lastMove = null
+                                    pendingReplyUci = null
+                                    showVisualHint = false
+                                    isPlayingDemo = false
                                 },
+                                onPlayDemo = { isPlayingDemo = true },
+                                onToggleHint = { showVisualHint = !showVisualHint },
                                 onReset = {
                                     boardState = ChessBoardState.fromFen(activePattern.puzzleFen)
                                     stepIdx = 0
                                     solved = false
                                     feedback = null
+                                    lastMove = null
+                                    pendingReplyUci = null
+                                    showVisualHint = false
                                 }
                             )
                         }
@@ -247,6 +313,9 @@ fun CheckmateAcademyScreen(
                                 stepIdx = 0
                                 feedback = null
                                 solved = false
+                                lastMove = null
+                                pendingReplyUci = null
+                                showVisualHint = false
                             }
                         )
                     }
@@ -260,7 +329,10 @@ fun CheckmateAcademyScreen(
                             InteractiveChessboard(
                                 boardState = boardState,
                                 theme = boardTheme,
-                                interactive = !demoMode && !solved,
+                                interactive = !demoMode && !solved && pendingReplyUci == null,
+                                lastMove = lastMove,
+                                suggestedArrow = visualHintArrow,
+                                highlightedSquares = highlightedSquares,
                                 onMoveSelected = onBoardMove,
                                 modifier = Modifier.size(portraitSize)
                             )
@@ -270,21 +342,29 @@ fun CheckmateAcademyScreen(
                         CheckmatePatternDetailCard(
                             activePattern = activePattern,
                             demoMode = demoMode,
+                            isPlayingDemo = isPlayingDemo,
+                            showVisualHint = showVisualHint,
                             solved = solved,
                             feedback = feedback,
-                            onToggleDemo = { demoMode = !demoMode; stepIdx = 0; feedback = null },
-                            onPlayDemo = {
-                                var st = ChessBoardState.fromFen(activePattern.demoFen)
-                                activePattern.demoMovesUci.forEach { uci ->
-                                    ChessMoveGenerator.findMove(st, uci)?.let { st = st.applyMove(it) }
-                                }
-                                boardState = st
+                            onToggleDemo = {
+                                demoMode = !demoMode
+                                stepIdx = 0
+                                feedback = null
+                                lastMove = null
+                                pendingReplyUci = null
+                                showVisualHint = false
+                                isPlayingDemo = false
                             },
+                            onPlayDemo = { isPlayingDemo = true },
+                            onToggleHint = { showVisualHint = !showVisualHint },
                             onReset = {
                                 boardState = ChessBoardState.fromFen(activePattern.puzzleFen)
                                 stepIdx = 0
                                 solved = false
                                 feedback = null
+                                lastMove = null
+                                pendingReplyUci = null
+                                showVisualHint = false
                             }
                         )
                     }
@@ -326,10 +406,13 @@ private fun CheckmateFilterSelectors(
 private fun CheckmatePatternDetailCard(
     activePattern: CheckmatePatternEntry,
     demoMode: Boolean,
+    isPlayingDemo: Boolean,
+    showVisualHint: Boolean,
     solved: Boolean,
     feedback: String?,
     onToggleDemo: () -> Unit,
     onPlayDemo: () -> Unit,
+    onToggleHint: () -> Unit,
     onReset: () -> Unit
 ) {
     AcademyCard(accentBorder = true) {
@@ -345,10 +428,30 @@ private fun CheckmatePatternDetailCard(
         Text(if (demoMode) activePattern.ideaExplanation else activePattern.puzzlePrompt, style = MaterialTheme.typography.bodyMedium, color = IvoryText)
         if (demoMode) {
             Spacer(Modifier.height(8.dp))
-            GoldOutlinedButton(
-                text = "Play Demo Pattern",
-                onClick = onPlayDemo
+            GoldPrimaryButton(
+                text = if (isPlayingDemo) "Animating Pattern..." else "Animate Demo Pattern",
+                onClick = onPlayDemo,
+                enabled = !isPlayingDemo
             )
+        }
+        AnimatedVisibility(
+            visible = solved,
+            enter = fadeIn() + scaleIn(spring(dampingRatio = 0.72f))
+        ) {
+            Surface(
+                color = EvalBest.copy(alpha = 0.16f),
+                border = BorderStroke(1.dp, EvalBest.copy(alpha = 0.55f)),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
+            ) {
+                Text(
+                    text = "Pattern Mastered",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = EvalBest,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                )
+            }
         }
         if (!feedback.isNullOrBlank()) {
             Spacer(Modifier.height(8.dp))
@@ -359,326 +462,24 @@ private fun CheckmatePatternDetailCard(
         activePattern.pieceRoles.forEach { role ->
             Text("• $role", style = MaterialTheme.typography.bodySmall, color = WarmGrey)
         }
-        Spacer(Modifier.height(8.dp))
-        GoldOutlinedButton(
-            text = "Reset Drill",
-            onClick = onReset
-        )
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun TacticalPuzzleTrainerScreen(
-    initialPuzzleId: String? = null,
-    puzzleRating: Long,
-    puzzleStreak: Long,
-    weakThemes: List<String>,
-    boardTheme: ChessBoardTheme,
-    onPuzzleCompleted: (TacticalPuzzleEntry, Boolean, Long, Int) -> Unit,
-    onBack: () -> Unit,
-    boardSizePreset: BoardSizePreset = BoardSizePreset.MEDIUM
-) {
-    val puzzles = TacticsAndCheckmatesData.tacticalPuzzles
-    val themes = remember { listOf("All") + puzzles.map { it.theme }.distinct() }
-    var selectedTheme by remember { mutableStateOf("All") }
-    var timedMode by remember { mutableStateOf(false) }
-    var remainingSeconds by remember { mutableIntStateOf(180) }
-
-    var activePuzzle by remember(initialPuzzleId) {
-        mutableStateOf(
-            puzzles.firstOrNull { it.id == initialPuzzleId }
-                ?: puzzles.firstOrNull { it.theme in weakThemes }
-                ?: puzzles.first()
-        )
-    }
-    var boardState by remember(activePuzzle.id) { mutableStateOf(ChessBoardState.fromFen(activePuzzle.fen)) }
-    var stepIdx by remember(activePuzzle.id) { mutableIntStateOf(0) }
-    var hintsUsed by remember(activePuzzle.id) { mutableIntStateOf(0) }
-    var feedback by remember(activePuzzle.id) { mutableStateOf<String?>(null) }
-    var solved by remember(activePuzzle.id) { mutableStateOf(false) }
-    var failedOnce by remember(activePuzzle.id) { mutableStateOf(false) }
-    var startTimeMs by remember(activePuzzle.id) { mutableLongStateOf(System.currentTimeMillis()) }
-
-    LaunchedEffect(timedMode) {
-        if (timedMode) {
-            remainingSeconds = 180
-            while (remainingSeconds > 0 && timedMode) {
-                delay(1000L)
-                remainingSeconds--
-            }
-        }
-    }
-
-    val onPuzzleMove: (ChessMove) -> Unit = { move ->
-        val expectedUci = activePuzzle.solutionMovesUci.getOrNull(stepIdx)
-        if (move.toUci() == expectedUci) {
-            var nextState = boardState.applyMove(move)
-            var nextIdx = stepIdx + 1
-            if (nextIdx < activePuzzle.solutionMovesUci.size) {
-                ChessMoveGenerator.findMove(nextState, activePuzzle.solutionMovesUci[nextIdx])?.let {
-                    nextState = nextState.applyMove(it)
-                    nextIdx++
-                }
-            }
-            boardState = nextState
-            stepIdx = nextIdx
-            if (nextIdx >= activePuzzle.solutionMovesUci.size) {
-                solved = true
-                feedback = "Solved! ${activePuzzle.explanation}"
-                onPuzzleCompleted(
-                    activePuzzle,
-                    !failedOnce,
-                    System.currentTimeMillis() - startTimeMs,
-                    hintsUsed
-                )
-            } else {
-                feedback = "Right forcing move! Keep calculating the finish."
-            }
-        } else {
-            failedOnce = true
-            val san = PgnCodec.toSan(boardState, move)
-            feedback = "$san is not the strongest forcing continuation. Scan checks, captures, and undefended pieces."
-            onPuzzleCompleted(
-                activePuzzle,
-                false,
-                System.currentTimeMillis() - startTimeMs,
-                hintsUsed
-            )
-        }
-    }
-
-    Scaffold(
-        containerColor = ObsidianBlack,
-        topBar = {
-            TopAppBar(
-                title = { Text("Tactical Puzzle Trainer", color = IvoryText) },
-                navigationIcon = {
-                    IconButton(onClick = onBack, modifier = Modifier.testTag("tactics_back")) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = IvoryText)
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = CharcoalSlate)
-            )
-        }
-    ) { innerPadding ->
-        BoxWithConstraints(
-            modifier = Modifier.fillMaxSize().padding(innerPadding).testTag("tactics_screen")
-        ) {
-            val isTabletSplit = maxWidth >= 760.dp
-            if (isTabletSplit) {
-                Row(
-                    modifier = Modifier.fillMaxSize().padding(16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(20.dp)
-                ) {
-                    BoxWithConstraints(
-                        modifier = Modifier.weight(0.85f).fillMaxHeight(),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        val boardSize = minOf(
-                            maxWidth * 0.92f,
-                            (maxHeight - 72.dp),
-                            boardSizePreset.tabletMaxDp.dp
-                        ).coerceAtLeast(210.dp)
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center
-                        ) {
-                            InteractiveChessboard(
-                                boardState = boardState,
-                                theme = boardTheme,
-                                interactive = !solved && (!timedMode || remainingSeconds > 0),
-                                onMoveSelected = onPuzzleMove,
-                                modifier = Modifier.size(boardSize)
-                            )
-                            Spacer(Modifier.height(8.dp))
-                            Text(
-                                text = "${if (boardState.sideToMove == PieceColor.WHITE) "White" else "Black"} to find the best move",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = ChampagneGold
-                            )
-                        }
-                    }
-                    LazyColumn(
-                        modifier = Modifier.weight(1.15f).fillMaxHeight(),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        item {
-                            TacticsHeaderAndThemes(
-                                puzzleRating = puzzleRating,
-                                puzzleStreak = puzzleStreak,
-                                timedMode = timedMode,
-                                remainingSeconds = remainingSeconds,
-                                onToggleTimed = { timedMode = !timedMode },
-                                themes = themes,
-                                selectedTheme = selectedTheme,
-                                onSelectTheme = { theme ->
-                                    selectedTheme = theme
-                                    val next = if (theme == "All") puzzles.first() else puzzles.firstOrNull { it.theme == theme }
-                                    if (next != null) activePuzzle = next
-                                }
-                            )
-                        }
-                        item {
-                            TacticsPuzzleDetailCard(
-                                activePuzzle = activePuzzle,
-                                hintsUsed = hintsUsed,
-                                feedback = feedback,
-                                solved = solved,
-                                onHint = { if (hintsUsed < activePuzzle.hints.size) hintsUsed++ },
-                                onNext = {
-                                    val pool = if (selectedTheme == "All") puzzles else puzzles.filter { it.theme == selectedTheme }
-                                    val curIdx = pool.indexOfFirst { it.id == activePuzzle.id }
-                                    activePuzzle = pool[(curIdx + 1) % pool.size]
-                                }
-                            )
-                        }
-                    }
-                }
-            } else {
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    item {
-                        TacticsHeaderAndThemes(
-                            puzzleRating = puzzleRating,
-                            puzzleStreak = puzzleStreak,
-                            timedMode = timedMode,
-                            remainingSeconds = remainingSeconds,
-                            onToggleTimed = { timedMode = !timedMode },
-                            themes = themes,
-                            selectedTheme = selectedTheme,
-                            onSelectTheme = { theme ->
-                                selectedTheme = theme
-                                val next = if (theme == "All") puzzles.first() else puzzles.firstOrNull { it.theme == theme }
-                                if (next != null) activePuzzle = next
-                            }
-                        )
-                    }
-                    item {
-                        val portraitSize = minOf(
-                            maxWidth - 32.dp,
-                            maxHeight * 0.43f,
-                            boardSizePreset.portraitMaxDp.dp
-                        ).coerceAtLeast(200.dp)
-                        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
-                            InteractiveChessboard(
-                                boardState = boardState,
-                                theme = boardTheme,
-                                interactive = !solved && (!timedMode || remainingSeconds > 0),
-                                onMoveSelected = onPuzzleMove,
-                                modifier = Modifier.size(portraitSize)
-                            )
-                        }
-                    }
-                    item {
-                        TacticsPuzzleDetailCard(
-                            activePuzzle = activePuzzle,
-                            hintsUsed = hintsUsed,
-                            feedback = feedback,
-                            solved = solved,
-                            onHint = { if (hintsUsed < activePuzzle.hints.size) hintsUsed++ },
-                            onNext = {
-                                val pool = if (selectedTheme == "All") puzzles else puzzles.filter { it.theme == selectedTheme }
-                                val curIdx = pool.indexOfFirst { it.id == activePuzzle.id }
-                                activePuzzle = pool[(curIdx + 1) % pool.size]
-                            }
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun TacticsHeaderAndThemes(
-    puzzleRating: Long,
-    puzzleStreak: Long,
-    timedMode: Boolean,
-    remainingSeconds: Int,
-    onToggleTimed: () -> Unit,
-    themes: List<String>,
-    selectedTheme: String,
-    onSelectTheme: (String) -> Unit
-) {
-    Column {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Surface(color = DeepGoldContainer, border = BorderStroke(1.dp, MetallicGold), shape = RoundedCornerShape(8.dp)) {
-                    Text("Rating: $puzzleRating", style = MaterialTheme.typography.labelMedium, color = ChampagneGold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Filled.LocalFireDepartment, contentDescription = "Streak", tint = MetallicGold, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("$puzzleStreak", style = MaterialTheme.typography.labelMedium, color = IvoryText)
-                }
-            }
-            FilterChip(
-                selected = timedMode,
-                onClick = onToggleTimed,
-                leadingIcon = { Icon(Icons.Filled.Timer, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                label = { Text(if (timedMode) "${remainingSeconds}s" else "Timed") }
-            )
-        }
-        Spacer(Modifier.height(6.dp))
-        Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            themes.forEach { theme ->
-                FilterChip(
-                    selected = selectedTheme == theme,
-                    onClick = { onSelectTheme(theme) },
-                    label = { Text(theme) }
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun TacticsPuzzleDetailCard(
-    activePuzzle: TacticalPuzzleEntry,
-    hintsUsed: Int,
-    feedback: String?,
-    solved: Boolean,
-    onHint: () -> Unit,
-    onNext: () -> Unit
-) {
-    AcademyCard(accentBorder = true) {
-        Text("${activePuzzle.theme.uppercase()} • EST. ${activePuzzle.ratingEstimate}", style = MaterialTheme.typography.labelSmall, color = MetallicGold)
-        Spacer(Modifier.height(4.dp))
-        Text(activePuzzle.title, style = MaterialTheme.typography.titleMedium, color = IvoryText, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.height(4.dp))
-        Text(activePuzzle.prompt, style = MaterialTheme.typography.bodyMedium, color = WarmGrey)
-        if (hintsUsed > 0) {
-            Spacer(Modifier.height(8.dp))
-            activePuzzle.hints.take(hintsUsed).forEachIndexed { idx, h ->
-                Text("Hint ${idx + 1}: $h", style = MaterialTheme.typography.bodySmall, color = ChampagneGold)
-            }
-        }
-        if (!feedback.isNullOrBlank()) {
-            Spacer(Modifier.height(8.dp))
-            Text(feedback, style = MaterialTheme.typography.bodySmall, color = if (solved) EvalBest else EvalBlunder)
-        }
         Spacer(Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (!demoMode && !solved) {
+                FilterChip(
+                    selected = showVisualHint,
+                    onClick = onToggleHint,
+                    leadingIcon = { Icon(Icons.Filled.Lightbulb, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                    label = { Text(if (showVisualHint) "Hide Arrow" else "Visual Arrow") },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = DeepGoldContainer,
+                        selectedLabelColor = ChampagneGold
+                    )
+                )
+            }
             GoldOutlinedButton(
-                text = "Hint ($hintsUsed/${activePuzzle.hints.size})",
-                onClick = onHint,
-                enabled = !solved && hintsUsed < activePuzzle.hints.size,
-                modifier = Modifier.weight(1f),
-                testTag = "tactics_hint_button"
-            )
-            GoldPrimaryButton(
-                text = "Next Puzzle",
-                onClick = onNext,
-                modifier = Modifier.weight(1f),
-                testTag = "tactics_next_button"
+                text = "Reset Drill",
+                onClick = onReset,
+                modifier = Modifier.weight(1f)
             )
         }
     }

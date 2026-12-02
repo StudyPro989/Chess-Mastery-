@@ -24,6 +24,7 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.Psychology
@@ -59,6 +60,7 @@ import com.example.ui.theme.ChampagneGold
 import com.example.ui.theme.DeepGoldContainer
 import com.example.ui.theme.ElevatedGraphite
 import com.example.ui.theme.EvalBest
+import com.example.ui.theme.EvalBlunder
 import com.example.ui.theme.EvalInaccuracy
 import com.example.ui.theme.HairlineBorder
 import com.example.ui.theme.IvoryText
@@ -77,7 +79,8 @@ fun DashboardScreen(
     onOpenPlayGame: () -> Unit,
     onOpenDailyPuzzle: () -> Unit,
     onAnalyzeSavedGame: (SavedGame) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onRetrySync: (() -> Unit)? = null
 ) {
     val profile = uiState.profile
     val recommended = uiState.recommendedNextTopic
@@ -154,6 +157,37 @@ fun DashboardScreen(
                             }
                         }
                     }
+            }
+
+            if (!uiState.errorMessage.isNullOrBlank()) {
+                item {
+                    Surface(
+                        color = EvalBlunder.copy(alpha = 0.14f),
+                        border = BorderStroke(1.dp, EvalBlunder.copy(alpha = 0.6f)),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.widthIn(max = 920.dp).fillMaxWidth().testTag("cloud_sync_error_banner")
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Filled.ErrorOutline, contentDescription = "Cloud sync error", tint = EvalBlunder)
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = "Cloud Sync Warning: ${uiState.errorMessage}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = IvoryText,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            if (onRetrySync != null) {
+                                GoldOutlinedButton(
+                                    text = "Retry Cloud Sync",
+                                    onClick = onRetrySync,
+                                    testTag = "retry_cloud_sync_button"
+                                )
+                            }
+                        }
+                    }
+                }
             }
 
             // Friendly Getting Started Guide for quick orientation

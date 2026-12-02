@@ -64,6 +64,7 @@ data class PlayUiState(
     val guidedWarning: String? = null,
     val pgnStatusMessage: String? = null,
     val gameSaved: Boolean = false,
+    val savedGameId: String? = null,
     // Post-game analysis state
     val isAnalyzingGame: Boolean = false,
     val analyzedMoves: List<AnalyzedMove> = emptyList(),
@@ -607,14 +608,63 @@ class PlayViewModel(
                 )
             }
 
-            if (saveResultToCloud && !snap.gameSaved) {
-                saveGameInternal(snap, analyzed, profile)
+            if (saveResultToCloud) {
+                val latest = _uiState.value
+                if (latest.savedGameId != null) {
+                    updateSavedGameAnalysisInternal(latest.savedGameId, snap, analyzed, profile)
+                } else if (!latest.gameSaved) {
+                    saveGameInternal(snap, analyzed, profile)
+                }
             }
 
             if (initialFocusPly != null) {
                 fetchAiCoachExplanationForPly(initialFocusPly, provider)
             }
         }
+    }
+
+    fun saveFinishedGameIfNeeded(profile: UserProfile?) {
+        val snap = _uiState.value
+        if (snap.gameSaved || snap.moveHistory.isEmpty() || snap.termination is GameTermination.InProgress) {
+            return
+        }
+        viewModelScope.launch {
+            saveGameInternal(snap = snap, analyzed = emptyList(), profile = profile)
+        }
+    }
+
+    private suspend fun updateSavedGameAnalysisInternal(
+        gameId: String,
+        snap: PlayUiState,
+        analyzed: List<AnalyzedMove>,
+        profile: UserProfile?
+    ) {
+        val playerMoves = analyzed.filter { !snap.vsAiEnabled || it.mover == snap.playerColor }
+        val blunders = playerMoves.count { it.classification == MoveClassification.BLUNDER }
+        val mistakes = playerMoves.count { it.classification == MoveClassification.MISTAKE }
+        val inaccuracies = playerMoves.count { it.classification == MoveClassification.INACCURACY }
+        val accuracy = if (snap.playerColor == PieceColor.WHITE) _uiState.value.analysisAccuracyWhite else _uiState.value.analysisAccuracyBlack
+        val summary = "Accuracy $accuracy% | Blunders: $blunders, Mistakes: $mistakes, Inaccuracies: $inaccuracies"
+
+        repository.updateSavedGameAnalysis(
+            userId = userId,
+            gameId = gameId,
+            accuracyPercent = accuracy,
+            blunderCount = blunders,
+            mistakeCount = mistakes,
+            inaccuracyCount = inaccuracies,
+            analysisSummary = summary
+        ).onFailure { err ->
+            _uiState.update { it.copy(pgnStatusMessage = "Analysis saved locally; cloud update failed: ${err.localizedMessage}") }
+        }
+        repository.upsertLessonProgress(
+            userId = userId,
+            topicId = "ana_self",
+            branchId = "GAME_ANALYSIS",
+            phaseNumber = 8,
+            status = LessonStatus.COMPLETED,
+            accuracyPercent = accuracy
+        )
     }
 
     private suspend fun saveGameInternal(
@@ -626,8 +676,18 @@ class PlayViewModel(
         val blunders = playerMoves.count { it.classification == MoveClassification.BLUNDER }
         val mistakes = playerMoves.count { it.classification == MoveClassification.MISTAKE }
         val inaccuracies = playerMoves.count { it.classification == MoveClassification.INACCURACY }
-        val accuracy = if (snap.playerColor == PieceColor.WHITE) _uiState.value.analysisAccuracyWhite else _uiState.value.analysisAccuracyBlack
-        val summary = "Accuracy $accuracy% | Blunders: $blunders, Mistakes: $mistakes, Inaccuracies: $inaccuracies"
+        val accuracy = if (analyzed.isEmpty()) {
+            80
+        } else if (snap.playerColor == PieceColor.WHITE) {
+            _uiState.value.analysisAccuracyWhite
+        } else {
+            _uiState.value.analysisAccuracyBlack
+        }
+        val summary = if (analyzed.isEmpty()) {
+            "${snap.variant.displayName} • ${snap.termination.label()}"
+        } else {
+            "Accuracy $accuracy% | Blunders: $blunders, Mistakes: $mistakes, Inaccuracies: $inaccuracies"
+        }
 
         val term = snap.termination
         val winner = term.winnerOrNull()
@@ -649,8 +709,8 @@ class PlayViewModel(
             mistakeCount = mistakes,
             inaccuracyCount = inaccuracies,
             analysisSummary = summary
-        ).onSuccess {
-            _uiState.update { it.copy(gameSaved = true) }
+        ).onSuccess { newGameId ->
+            _uiState.update { it.copy(gameSaved = true, savedGameId = newGameId, pgnStatusMessage = "Game saved to cloud history.") }
             if (profile != null) {
                 val updates = mutableMapOf<String, Any>(
                     "gamesPlayed" to (profile.gamesPlayed + 1L),
@@ -665,14 +725,16 @@ class PlayViewModel(
                 }
                 repository.updateProfileFields(userId, updates)
             }
-            repository.upsertLessonProgress(
-                userId = userId,
-                topicId = "ana_self",
-                branchId = "GAME_ANALYSIS",
-                phaseNumber = 8,
-                status = LessonStatus.COMPLETED,
-                accuracyPercent = accuracy
-            )
+            if (analyzed.isNotEmpty()) {
+                repository.upsertLessonProgress(
+                    userId = userId,
+                    topicId = "ana_self",
+                    branchId = "GAME_ANALYSIS",
+                    phaseNumber = 8,
+                    status = LessonStatus.COMPLETED,
+                    accuracyPercent = accuracy
+                )
+            }
             if (playerWon && snap.aiDifficulty.tier >= 3) {
                 repository.upsertLessonProgress(
                     userId = userId,
@@ -682,6 +744,10 @@ class PlayViewModel(
                     status = LessonStatus.COMPLETED,
                     accuracyPercent = accuracy
                 )
+            }
+        }.onFailure { err ->
+            _uiState.update {
+                it.copy(pgnStatusMessage = "Could not save game to Firebase: ${err.localizedMessage ?: "Check connection & sign-in."}")
             }
         }
     }

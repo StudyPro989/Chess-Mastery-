@@ -17,7 +17,7 @@
         "totalTrainingMinutes": { "type": "integer", "description": "Cumulative training minutes" },
         "aiDifficultyTier": { "type": "integer", "description": "Highest AI difficulty level unlocked/reached" },
         "preferredAiProvider": { "type": "string", "enum": ["GEMINI", "GROQ"] },
-        "preferredBoardTheme": { "type": "string", "enum": ["OBSIDIAN_GOLD", "WALNUT_IVORY", "TOURNAMENT_CHARCOAL", "MIDNIGHT_MARBLE"] },
+        "preferredBoardTheme": { "type": "string", "enum": ["OBSIDIAN_GOLD", "TOURNAMENT_GREEN", "WALNUT_IVORY", "TOURNAMENT_CHARCOAL", "MIDNIGHT_MARBLE"] },
         "gamesPlayed": { "type": "integer" },
         "wins": { "type": "integer" },
         "losses": { "type": "integer" },

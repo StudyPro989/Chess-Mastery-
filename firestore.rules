@@ -47,7 +47,7 @@ service cloud.firestore {
              data.totalTrainingMinutes is int && data.totalTrainingMinutes >= 0 && data.totalTrainingMinutes <= 1000000 &&
              data.aiDifficultyTier is int && data.aiDifficultyTier >= 1 && data.aiDifficultyTier <= 6 &&
              data.preferredAiProvider in ['GEMINI', 'GROQ'] &&
-             data.preferredBoardTheme in ['OBSIDIAN_GOLD', 'WALNUT_IVORY', 'TOURNAMENT_CHARCOAL', 'MIDNIGHT_MARBLE'] &&
+             data.preferredBoardTheme in ['OBSIDIAN_GOLD', 'TOURNAMENT_GREEN', 'WALNUT_IVORY', 'TOURNAMENT_CHARCOAL', 'MIDNIGHT_MARBLE'] &&
              data.gamesPlayed is int && data.gamesPlayed >= 0 && data.gamesPlayed <= 100000 &&
              data.wins is int && data.wins >= 0 && data.wins <= 100000 &&
              data.losses is int && data.losses >= 0 && data.losses <= 100000 &&

@@ -186,6 +186,7 @@ class MainActivity : ComponentActivity() {
                                     scope = scope,
                                     onAuthCancelled = {
                                         isSigningIn = false
+                                        authError = "Sign-in was cancelled. Please select a Google account to continue."
                                     }
                                 )
                             }
@@ -413,7 +414,8 @@ fun ChessMasteryApp(
                             onAnalyzeSavedGame = { saved ->
                                 playViewModel.loadSavedGameForAnalysis(saved, uiState.aiProvider)
                                 activeHub = MainHub.PLAY
-                            }
+                            },
+                            onRetrySync = mainViewModel::retryCloudSync
                         )
 
                         MainHub.COACH -> ThinkCoachScreen(

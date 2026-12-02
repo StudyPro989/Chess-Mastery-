@@ -9,7 +9,11 @@ import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.GetCredentialException
+import androidx.credentials.exceptions.GetCredentialProviderConfigurationException
+import androidx.credentials.exceptions.GetCredentialUnsupportedException
 import androidx.credentials.exceptions.NoCredentialException
+import com.example.R
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
@@ -164,7 +168,7 @@ fun onGoogleSignInClicked(
     }
     val clientId = resolveDefaultWebClientId(context)
     if (clientId == null) {
-        onAuthError("Google Sign-In configuration missing: google-services.json / default_web_client_id not found")
+        onAuthError("Google Sign-In configuration missing: default_web_client_id not found")
         return
     }
     val activityContext = context.findActivity() ?: context
@@ -204,6 +208,15 @@ fun onGoogleSignInClicked(
         } catch (e: NoCredentialException) {
             Log.w("Auth", "No Google account available on device for CredentialManager", e)
             onAuthError("No Google account found on this device. Please add a Google account in Android Settings -> Accounts and try again.")
+        } catch (e: GetCredentialProviderConfigurationException) {
+            Log.e("Auth", "Credential Manager provider configuration issue", e)
+            onAuthError("Google Play Services Credential Manager is unavailable or needs updating on this device.")
+        } catch (e: GetCredentialUnsupportedException) {
+            Log.e("Auth", "Credential Manager unsupported on this device", e)
+            onAuthError("Google Sign-In via Credential Manager is not supported on this device or emulator image.")
+        } catch (e: GetCredentialException) {
+            Log.e("Auth", "Credential Manager sign-in error (${e.type})", e)
+            onAuthError(e.errorMessage?.toString()?.takeIf { it.isNotBlank() } ?: e.localizedMessage ?: "Google Sign-In failed (${e.type}).")
         } catch (e: Exception) {
             Log.e("Auth", "Google Sign-In failed", e)
             onAuthError(e.localizedMessage ?: "Sign in failed. Please check Google Play Services and try again.")
@@ -231,13 +244,8 @@ fun signOut(
 }
 
 private fun resolveDefaultWebClientId(context: Context): String? {
-    val resId = context.resources.getIdentifier(
-        "default_web_client_id",
-        "string",
-        context.packageName
-    )
-    if (resId == 0) return null
-    return runCatching { context.getString(resId) }
+    return runCatching { context.getString(R.string.default_web_client_id) }
         .getOrNull()
+        ?.trim()
         ?.takeIf { it.isNotBlank() }
 }

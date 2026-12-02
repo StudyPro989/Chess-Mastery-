@@ -411,6 +411,51 @@ object TacticsAndCheckmatesData {
                 "Strike h7 with your light-squared bishop, then jump Nf3-g5+!"
             ),
             explanation = "1. Bxh7+! Kxh7 2. Ng5+! launches an unstoppable Greek Gift attack—without ...Nf6 available, Black cannot defend h7 against Qh5."
+        ),
+        TacticalPuzzleEntry(
+            id = "tac_special_underpromo_01",
+            title = "Knight Underpromotion Fork",
+            theme = "Underpromotion",
+            difficulty = 4,
+            ratingEstimate = 1620,
+            fen = "8/5Ppk/4q2p/8/8/8/6PP/7K w - - 0 1",
+            prompt = "Special Tactic: Promoting to a Queen allows 1...Qe1#! Find the only promotion that stops mate and wins Black's queen.",
+            solutionMovesUci = listOf("f7f8n"),
+            hints = listOf(
+                "Check all four promotion choices on f8—which piece checks h7 and forks e6 at the same time?",
+                "Underpromote f7-f8=N+! A Knight checks the king on h7 and forks the queen on e6."
+            ),
+            explanation = "1. f8=N+! Promoting to a Queen or Rook walks into 1...Qe1#. Only a Knight underpromotion delivers check on h7 while forking the queen on e6!"
+        ),
+        TacticalPuzzleEntry(
+            id = "tac_special_black_01",
+            title = "Black Counter-Strike Fork",
+            theme = "Counterattack",
+            difficulty = 3,
+            ratingEstimate = 1480,
+            fen = "4r1k1/pp3ppp/8/8/3n4/8/PP2QPPP/2R3K1 b - - 0 1",
+            prompt = "Black to Move: Capturing 1...Rxe2?? loses to 2. Rc8+ back-rank mate! Spot Black's lethal counter-fork.",
+            solutionMovesUci = listOf("d4e2"),
+            hints = listOf(
+                "Avoid lifting your rook off the 8th rank while White's rook eyes c8.",
+                "Capture White's queen with your knight (1...Nxe2+) to give check and fork the c1 rook!"
+            ),
+            explanation = "1...Nxe2+! wins the White queen with check while forking the rook on c1—keeping your e8 rook home to guard the back rank."
+        ),
+        TacticalPuzzleEntry(
+            id = "tac_special_breakthrough_01",
+            title = "Three-Pawn Breakthrough",
+            theme = "Breakthrough",
+            difficulty = 3,
+            ratingEstimate = 1510,
+            fen = "7k/ppp5/8/PPP5/8/8/8/7K w - - 0 1",
+            prompt = "Special Endgame Tactic: Three pawns face three pawns with both kings far away. Break through all the way to the 6th rank!",
+            solutionMovesUci = listOf("b5b6", "c7b6", "a5a6", "b7a6", "c5c6"),
+            hints = listOf(
+                "Pushing a6 or c6 first lets Black block with ...b6. Strike the center pawn first!",
+                "Play 1. b6! cxb6 2. a6! bxa6 3. c6! so your c-pawn races straight to a Queen."
+            ),
+            explanation = "1. b6! cxb6 2. a6! bxa6 3. c6! breaks through completely—the c-pawn cannot be caught and promotes to a Queen."
         )
     )
 }

@@ -47,6 +47,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -123,6 +124,12 @@ fun PlayAndAnalysisScreen(
     var showThemeDialog by remember { mutableStateOf(false) }
     var showPgnDialog by remember { mutableStateOf(false) }
     var activeTab by remember { mutableStateOf("PLAY") } // "PLAY" or "ANALYSIS"
+
+    LaunchedEffect(state.termination, state.moveHistory.size, state.gameSaved) {
+        if (state.termination !is GameTermination.InProgress && !state.gameSaved && state.moveHistory.isNotEmpty()) {
+            viewModel.saveFinishedGameIfNeeded(userProfile)
+        }
+    }
 
     if (showThemeDialog) {
         BoardThemePickerDialog(

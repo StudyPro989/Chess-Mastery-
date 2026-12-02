@@ -282,4 +282,56 @@ class ExampleRobolectricTest {
         com.example.data.clearLocalSession(context)
         assertEquals(null, com.example.data.getLocalSession(context))
     }
+
+    @Test
+    fun allTacticalAndCheckmatePuzzlesHaveLegalSolutionLines() {
+        for (puzzle in com.example.curriculum.TacticsAndCheckmatesData.tacticalPuzzles) {
+            var state = com.example.chess.ChessBoardState.fromFen(puzzle.fen)
+            assertTrue("Puzzle ${puzzle.id} must have at least 1 solution move", puzzle.solutionMovesUci.isNotEmpty())
+            for ((idx, uci) in puzzle.solutionMovesUci.withIndex()) {
+                val mv = com.example.chess.ChessMoveGenerator.findMove(state, uci)
+                assertTrue("Illegal move $uci at step $idx in puzzle ${puzzle.id}", mv != null)
+                state = state.applyMove(mv!!)
+            }
+        }
+        for (pattern in com.example.curriculum.TacticsAndCheckmatesData.checkmatePatterns) {
+            var state = com.example.chess.ChessBoardState.fromFen(pattern.puzzleFen)
+            for ((idx, uci) in pattern.solutionMovesUci.withIndex()) {
+                val mv = com.example.chess.ChessMoveGenerator.findMove(state, uci)
+                assertTrue("Illegal move $uci at step $idx in pattern ${pattern.id}", mv != null)
+                state = state.applyMove(mv!!)
+            }
+            assertTrue(
+                "Final position in ${pattern.id} should deliver mate or defend mate",
+                pattern.category == "Defend" ||
+                    com.example.chess.ChessMoveGenerator.gameTermination(state) is com.example.chess.GameTermination.Checkmate
+            )
+        }
+    }
+
+    @Test
+    fun tacticalPuzzleTrainerSupportsRushSandboxAndSolutionReplay() {
+        composeRule.setContent {
+            ChessMasteryTheme {
+                com.example.ui.screens.TacticalPuzzleTrainerScreen(
+                    initialPuzzleId = "tac_special_underpromo_01",
+                    puzzleRating = 1400L,
+                    puzzleStreak = 2L,
+                    weakThemes = emptyList(),
+                    boardTheme = ChessBoardTheme.OBSIDIAN_GOLD,
+                    onPuzzleCompleted = { _, _, _, _ -> },
+                    onBack = {}
+                )
+            }
+        }
+        composeRule.onNodeWithTag("tactics_screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("tactics_sandbox_button").performClick()
+        composeRule.onNodeWithTag("tactics_sandbox_button").performClick()
+
+        composeRule.onNodeWithTag("tactics_solution_button").performScrollTo().performClick()
+        composeRule.onNodeWithTag("tactics_retry_button").performScrollTo().assertIsDisplayed()
+
+        composeRule.onNodeWithTag("tactics_mode_rush").performClick()
+        composeRule.onNodeWithTag("tactics_rush_hearts").assertIsDisplayed()
+    }
 }

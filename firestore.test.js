@@ -94,7 +94,16 @@ test("Owner can create and partially update UserProfile, while immutable fields 
       puzzleRating: 1385,
       puzzleStreak: 4,
       preferredAiProvider: "GROQ",
+      preferredBoardTheme: "TOURNAMENT_GREEN",
       updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // Reject unsupported board theme
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      preferredBoardTheme: "UNKNOWN_THEME",
+      updatedAt: new Date(Date.now() - 800),
     })
   );
 
@@ -230,6 +239,23 @@ test("Owner can manage lessonProgress, puzzleAttempts, and saved games with Kotl
       inaccuracyCount: 1,
       analysisSummary: "Clean Ruy Lopez conversion.",
       createdAt: created,
+    })
+  );
+
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("games").doc("game_101").update({
+      accuracyPercent: 91,
+      blunderCount: 0,
+      mistakeCount: 0,
+      inaccuracyCount: 1,
+      analysisSummary: "Updated engine review: 91% accuracy.",
+    })
+  );
+
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("games").doc("game_101").update({
+      result: "0-1",
+      analysisSummary: "Tampered result",
     })
   );
 

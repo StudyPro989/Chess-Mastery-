@@ -69,7 +69,7 @@ data class UserProfile(
         "totalTrainingMinutes" to totalTrainingMinutes.coerceIn(0L, 1000000L),
         "aiDifficultyTier" to aiDifficultyTier.coerceIn(1L, 6L),
         "preferredAiProvider" to AiCoachProvider.fromStored(preferredAiProvider).name,
-        "preferredBoardTheme" to preferredBoardTheme,
+        "preferredBoardTheme" to com.example.ui.theme.ChessBoardTheme.fromStored(preferredBoardTheme).name,
         "gamesPlayed" to gamesPlayed.coerceAtLeast(0L),
         "wins" to wins.coerceAtLeast(0L),
         "losses" to losses.coerceAtLeast(0L),
