@@ -39,13 +39,13 @@ object BlackOpeningsData {
                 OpeningVariation("Najdorf", "2. Nf3 d6 3. d4 cxd4 4. Nxd4 Nf6 5. Nc3 a6", "Combines flexibility with ...e5 or ...e6."),
                 OpeningVariation("Dragon", "2. Nf3 d6 3. d4 cxd4 4. Nxd4 Nf6 5. Nc3 g6", "Fianchettoes Bg7 down the long diagonal.")
             ),
-            practiceFen = "rnbqkbnr/pp1ppppp/8/2p5/3PP3/5N2/PPP2PPP/RNBQKB1R b KQkq - 0 2",
+            practiceFen = "rnbqkbnr/pp2pppp/3p4/2p5/3PP3/5N2/PPP2PPP/RNBQKB1R b KQkq - 0 3",
             practicePrompt = "White played 3. d4 in the Open Sicilian. Execute the thematic flank-for-center pawn trade.",
             practiceSolutionUci = "c5d4",
             practiceExplanation = "3...cxd4 trades Black's flank c-pawn for White's central d-pawn and opens the c-file for Black's rooks.",
             quiz = OpeningQuizQuestion(
                 prompt = "White opens the center with 3. d4. What is Black's key strategic recapture?",
-                fen = "rnbqkbnr/pp1ppppp/8/2p5/3PP3/5N2/PPP2PPP/RNBQKB1R b KQkq - 0 2",
+                fen = "rnbqkbnr/pp2pppp/3p4/2p5/3PP3/5N2/PPP2PPP/RNBQKB1R b KQkq - 0 3",
                 correctMoveUci = "c5d4",
                 correctMoveSan = "cxd4",
                 whyCorrect = "cxd4 secures a long-term central pawn majority and opens the c-file for counterplay.",

@@ -10,10 +10,13 @@ import com.example.chess.ChessBoardState
 import com.example.chess.ChessMove
 import com.example.chess.ChessMoveGenerator
 import com.example.chess.ChessSearchEngine
+import com.example.chess.ChessVariant
 import com.example.chess.GameTermination
 import com.example.chess.MoveClassification
 import com.example.chess.PgnCodec
 import com.example.chess.PieceColor
+import com.example.chess.Square
+import com.example.chess.TimeControlPreset
 import com.example.curriculum.BlackOpeningsData
 import com.example.curriculum.WhiteOpeningsData
 import com.example.data.AcademyRepository
@@ -25,16 +28,24 @@ import com.example.data.SavedGame
 import com.example.data.UserProfile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.max
 import kotlin.math.roundToInt
+import kotlin.random.Random
 
 data class PlayUiState(
+    val variant: ChessVariant = ChessVariant.STANDARD,
+    val timeControl: TimeControlPreset = TimeControlPreset.UNLIMITED,
+    val chess360Id: Int? = null,
+    val whiteTimeMs: Long = 0L,
+    val blackTimeMs: Long = 0L,
     val initialFen: String = ChessBoardState.INITIAL_FEN,
     val boardState: ChessBoardState = ChessBoardState.initial(),
     val moveHistory: List<ChessMove> = emptyList(),
@@ -77,9 +88,19 @@ data class PlayUiState(
     val isReviewingHistory: Boolean
         get() = reviewPly != null && reviewPly < sanHistory.size
 
+    val variantBoardHighlights: Set<Square>
+        get() = if (variant == ChessVariant.KING_OF_THE_HILL) KOTH_HILL_SQUARES else emptySet()
+
     val detectedOpeningLabel: String
         get() {
-            if (sanHistory.isEmpty() || initialFen != ChessBoardState.INITIAL_FEN) return "Standard Starting Position"
+            if (variant != ChessVariant.STANDARD && variant != ChessVariant.RAPID_FIRE) {
+                val idSuffix = if (variant == ChessVariant.CHESS_360 && chess360Id != null) " (#$chess360Id)" else ""
+                val tcSuffix = if (timeControl.isTimed) " • ${timeControl.shortLabel}" else ""
+                return "${variant.displayName}$idSuffix$tcSuffix"
+            }
+            if (sanHistory.isEmpty() || initialFen != ChessBoardState.INITIAL_FEN) {
+                return if (timeControl.isTimed) "${variant.displayName} • ${timeControl.displayName}" else "Standard Starting Position"
+            }
             val allOpenings = WhiteOpeningsData.openings + BlackOpeningsData.openings
             var bestName: String? = null
             var bestLen = 0
@@ -133,10 +154,13 @@ data class PlayUiState(
     fun exportCurrentPgn(): String = PgnCodec.exportPgn(
         sanMoves = sanHistory,
         initialFen = initialFen,
-        headers = mapOf(
-            "White" to if (!vsAiEnabled || playerColor == PieceColor.WHITE) "Student" else "Coach Bot (${aiStyle.displayName})",
-            "Black" to if (!vsAiEnabled || playerColor == PieceColor.BLACK) "Student" else "Coach Bot (${aiStyle.displayName})"
-        ),
+        headers = buildMap {
+            put("White", if (!vsAiEnabled || playerColor == PieceColor.WHITE) "Student" else "Coach Bot (${aiStyle.displayName})")
+            put("Black", if (!vsAiEnabled || playerColor == PieceColor.BLACK) "Student" else "Coach Bot (${aiStyle.displayName})")
+            if (variant != ChessVariant.STANDARD) {
+                put("Variant", variant.displayName)
+            }
+        },
         result = termination.resultString()
     )
 
@@ -144,6 +168,15 @@ data class PlayUiState(
         if (moves.isEmpty()) return 100
         val avgLoss = moves.map { it.centipawnLoss.coerceAtMost(400) }.average()
         return (100.0 - (avgLoss / 3.5)).roundToInt().coerceIn(25, 100)
+    }
+
+    companion object {
+        val KOTH_HILL_SQUARES: Set<Square> = setOf(
+            Square.of(3, 3), // d4
+            Square.of(4, 3), // e4
+            Square.of(3, 4), // d5
+            Square.of(4, 4)  // e5
+        )
     }
 }
 
@@ -157,6 +190,7 @@ class PlayViewModel(
     val uiState: StateFlow<PlayUiState> = _uiState.asStateFlow()
 
     private var aiJob: Job? = null
+    private var clockJob: Job? = null
 
     fun newGame(
         playerColor: PieceColor = _uiState.value.playerColor,
@@ -164,44 +198,139 @@ class PlayViewModel(
         guided: Boolean = _uiState.value.guidedTrainingMode,
         difficulty: AiDifficulty = _uiState.value.aiDifficulty,
         style: AiStyle = _uiState.value.aiStyle,
-        startFen: String = ChessBoardState.INITIAL_FEN
+        startFen: String? = null,
+        variant: ChessVariant = _uiState.value.variant,
+        timeControl: TimeControlPreset = _uiState.value.timeControl,
+        chess360Seed: Int? = null
     ) {
         aiJob?.cancel()
-        val initial = ChessBoardState.fromFen(startFen)
+        clockJob?.cancel()
+
+        val resolvedTimeControl = if (variant == ChessVariant.RAPID_FIRE && !timeControl.isTimed) {
+            TimeControlPreset.RAPID_FIRE_3_0
+        } else {
+            timeControl
+        }
+
+        val resolved360Id = if (variant == ChessVariant.CHESS_360 && startFen == null) {
+            chess360Seed ?: Random.nextInt(960)
+        } else null
+
+        val initial = when {
+            startFen != null -> ChessBoardState.fromFen(startFen, variant = variant)
+            variant == ChessVariant.CHESS_360 -> ChessBoardState.createChess360State(resolved360Id ?: 518)
+            else -> ChessBoardState.initial(variant)
+        }
+
+        // For Horde, playing as White keeps Pawns at bottom; for Odds/Others align with chosen side.
+        val resolvedColor = if (variant == ChessVariant.HORDE && vsAi) playerColor else playerColor
+
         _uiState.value = PlayUiState(
-            initialFen = startFen,
+            variant = variant,
+            timeControl = resolvedTimeControl,
+            chess360Id = resolved360Id,
+            whiteTimeMs = resolvedTimeControl.initialTimeMs,
+            blackTimeMs = resolvedTimeControl.initialTimeMs,
+            initialFen = initial.toFen(),
             boardState = initial,
             stateSnapshots = listOf(initial),
-            playerColor = playerColor,
-            flipped = playerColor == PieceColor.BLACK,
+            playerColor = resolvedColor,
+            flipped = resolvedColor == PieceColor.BLACK,
             vsAiEnabled = vsAi,
             guidedTrainingMode = guided,
             aiDifficulty = difficulty,
             aiStyle = style
         )
-        if (vsAi && initial.sideToMove != playerColor) {
+        if (vsAi && initial.sideToMove != resolvedColor) {
             triggerAiReply()
         }
+    }
+
+    fun startTableGame(
+        variant: ChessVariant,
+        timeControl: TimeControlPreset = if (variant == ChessVariant.RAPID_FIRE) TimeControlPreset.RAPID_FIRE_3_0 else TimeControlPreset.UNLIMITED,
+        playerColor: PieceColor = _uiState.value.playerColor,
+        vsAi: Boolean = _uiState.value.vsAiEnabled,
+        guided: Boolean = false
+    ) {
+        newGame(
+            playerColor = playerColor,
+            vsAi = vsAi,
+            guided = guided,
+            variant = variant,
+            timeControl = timeControl
+        )
     }
 
     fun updateSettings(
         difficulty: AiDifficulty = _uiState.value.aiDifficulty,
         style: AiStyle = _uiState.value.aiStyle,
         guided: Boolean = _uiState.value.guidedTrainingMode,
-        vsAi: Boolean = _uiState.value.vsAiEnabled
+        vsAi: Boolean = _uiState.value.vsAiEnabled,
+        timeControl: TimeControlPreset = _uiState.value.timeControl
     ) {
+        val current = _uiState.value
+        val tcChanged = timeControl != current.timeControl
         _uiState.update {
             it.copy(
                 aiDifficulty = difficulty,
                 aiStyle = style,
                 guidedTrainingMode = guided,
-                vsAiEnabled = vsAi
+                vsAiEnabled = vsAi,
+                timeControl = timeControl,
+                whiteTimeMs = if (tcChanged && it.moveHistory.isEmpty()) timeControl.initialTimeMs else it.whiteTimeMs,
+                blackTimeMs = if (tcChanged && it.moveHistory.isEmpty()) timeControl.initialTimeMs else it.blackTimeMs
             )
         }
     }
 
     fun flipBoard() {
         _uiState.update { it.copy(flipped = !it.flipped) }
+    }
+
+    private fun ensureClockRunning() {
+        val snap = _uiState.value
+        if (!snap.timeControl.isTimed || snap.termination !is GameTermination.InProgress) {
+            clockJob?.cancel()
+            return
+        }
+        if (clockJob?.isActive == true) return
+        clockJob = viewModelScope.launch {
+            var lastTick = System.currentTimeMillis()
+            while (isActive) {
+                delay(100L)
+                val now = System.currentTimeMillis()
+                val elapsed = (now - lastTick).coerceIn(0L, 1000L)
+                lastTick = now
+
+                var timedOutWinner: PieceColor? = null
+                _uiState.update { cur ->
+                    if (cur.termination !is GameTermination.InProgress || !cur.timeControl.isTimed) {
+                        return@update cur
+                    }
+                    if (cur.boardState.sideToMove == PieceColor.WHITE) {
+                        val rem = (cur.whiteTimeMs - elapsed).coerceAtLeast(0L)
+                        if (rem == 0L) timedOutWinner = PieceColor.BLACK
+                        cur.copy(
+                            whiteTimeMs = rem,
+                            termination = if (rem == 0L) GameTermination.Timeout(PieceColor.BLACK) else cur.termination
+                        )
+                    } else {
+                        val rem = (cur.blackTimeMs - elapsed).coerceAtLeast(0L)
+                        if (rem == 0L) timedOutWinner = PieceColor.WHITE
+                        cur.copy(
+                            blackTimeMs = rem,
+                            termination = if (rem == 0L) GameTermination.Timeout(PieceColor.WHITE) else cur.termination
+                        )
+                    }
+                }
+                if (timedOutWinner != null) {
+                    aiJob?.cancel()
+                    _uiState.update { it.copy(isAiThinking = false) }
+                    break
+                }
+            }
+        }
     }
 
     fun onPlayerMove(move: ChessMove) {
@@ -211,6 +340,7 @@ class PlayViewModel(
 
         viewModelScope.launch {
             val prevState = snap.boardState
+            val mover = prevState.sideToMove
             val san = PgnCodec.toSan(prevState, move)
             val nextState = prevState.applyMove(move)
             val term = ChessMoveGenerator.gameTermination(nextState)
@@ -221,14 +351,13 @@ class PlayViewModel(
 
             withContext(Dispatchers.Default) {
                 val evalBefore = if (snap.guidedTrainingMode) {
-                    ChessSearchEngine.evaluatePosition(prevState, depth = 2, timeLimitMs = 240L)
+                    ChessSearchEngine.evaluatePosition(prevState, depth = 2, timeLimitMs = 220L)
                 } else null
-                val evalAfter = ChessSearchEngine.evaluatePosition(nextState, depth = 2, timeLimitMs = 260L)
+                val evalAfter = ChessSearchEngine.evaluatePosition(nextState, depth = 2, timeLimitMs = 240L)
                 evalScore = evalAfter.scoreCpWhite
                 mateIn = evalAfter.mateInMoves
 
                 if (evalBefore != null && evalBefore.bestMove?.toUci() != move.toUci()) {
-                    val mover = prevState.sideToMove
                     val cpBefore = if (mover == PieceColor.WHITE) evalBefore.scoreCpWhite else -evalBefore.scoreCpWhite
                     val cpAfter = if (mover == PieceColor.WHITE) evalAfter.scoreCpWhite else -evalAfter.scoreCpWhite
                     val loss = max(0, cpBefore - cpAfter)
@@ -239,11 +368,22 @@ class PlayViewModel(
             }
 
             _uiState.update { cur ->
+                if (cur.termination !is GameTermination.InProgress) return@update cur
+                val inc = cur.timeControl.incrementMs
+                val updatedWhiteMs = if (cur.timeControl.isTimed && mover == PieceColor.WHITE && cur.moveHistory.isNotEmpty()) {
+                    cur.whiteTimeMs + inc
+                } else cur.whiteTimeMs
+                val updatedBlackMs = if (cur.timeControl.isTimed && mover == PieceColor.BLACK) {
+                    cur.blackTimeMs + inc
+                } else cur.blackTimeMs
+
                 cur.copy(
                     boardState = nextState,
                     moveHistory = cur.moveHistory + move,
                     sanHistory = cur.sanHistory + san,
                     stateSnapshots = cur.stateSnapshots + nextState,
+                    whiteTimeMs = updatedWhiteMs,
+                    blackTimeMs = updatedBlackMs,
                     evalScoreCpWhite = evalScore,
                     evalMateInMoves = mateIn,
                     termination = term,
@@ -253,8 +393,13 @@ class PlayViewModel(
                 )
             }
 
-            if (term is GameTermination.InProgress && snap.vsAiEnabled) {
-                triggerAiReply()
+            if (term is GameTermination.InProgress) {
+                ensureClockRunning()
+                if (snap.vsAiEnabled) {
+                    triggerAiReply()
+                }
+            } else {
+                clockJob?.cancel()
             }
         }
     }
@@ -264,11 +409,13 @@ class PlayViewModel(
         aiJob = viewModelScope.launch {
             _uiState.update { it.copy(isAiThinking = true) }
             val current = _uiState.value
+            val thinkingBudgetMs = if (current.timeControl.isTimed) 520L else 900L
             val aiEval = withContext(Dispatchers.Default) {
                 ChessSearchEngine.chooseAiMove(
                     state = current.boardState,
                     difficulty = current.aiDifficulty,
-                    style = current.aiStyle
+                    style = current.aiStyle,
+                    timeLimitMs = thinkingBudgetMs
                 )
             }
             val move = aiEval.bestMove
@@ -276,16 +423,32 @@ class PlayViewModel(
                 _uiState.update { it.copy(isAiThinking = false) }
                 return@launch
             }
-            val san = PgnCodec.toSan(current.boardState, move)
-            val nextState = current.boardState.applyMove(move)
+            val latest = _uiState.value
+            if (latest.termination !is GameTermination.InProgress) {
+                _uiState.update { it.copy(isAiThinking = false) }
+                return@launch
+            }
+            val mover = latest.boardState.sideToMove
+            val san = PgnCodec.toSan(latest.boardState, move)
+            val nextState = latest.boardState.applyMove(move)
             val term = ChessMoveGenerator.gameTermination(nextState)
 
             _uiState.update { cur ->
+                val inc = cur.timeControl.incrementMs
+                val updatedWhiteMs = if (cur.timeControl.isTimed && mover == PieceColor.WHITE && cur.moveHistory.isNotEmpty()) {
+                    cur.whiteTimeMs + inc
+                } else cur.whiteTimeMs
+                val updatedBlackMs = if (cur.timeControl.isTimed && mover == PieceColor.BLACK) {
+                    cur.blackTimeMs + inc
+                } else cur.blackTimeMs
+
                 cur.copy(
                     boardState = nextState,
                     moveHistory = cur.moveHistory + move,
                     sanHistory = cur.sanHistory + san,
                     stateSnapshots = cur.stateSnapshots + nextState,
+                    whiteTimeMs = updatedWhiteMs,
+                    blackTimeMs = updatedBlackMs,
                     evalScoreCpWhite = aiEval.scoreCpWhite,
                     evalMateInMoves = aiEval.mateInMoves,
                     termination = term,
@@ -293,11 +456,17 @@ class PlayViewModel(
                     reviewPly = null
                 )
             }
+            if (term is GameTermination.InProgress) {
+                ensureClockRunning()
+            } else {
+                clockJob?.cancel()
+            }
         }
     }
 
     fun undoMove() {
         aiJob?.cancel()
+        clockJob?.cancel()
         val cur = _uiState.value
         if (cur.moveHistory.isEmpty()) return
         val stepsToUndo = if (cur.vsAiEnabled && cur.boardState.sideToMove == cur.playerColor && cur.moveHistory.size >= 2) {
@@ -309,17 +478,21 @@ class PlayViewModel(
         val newSans = cur.sanHistory.dropLast(stepsToUndo)
         val newSnaps = cur.stateSnapshots.dropLast(stepsToUndo)
         val restored = newSnaps.last()
+        val newTerm = ChessMoveGenerator.gameTermination(restored)
         _uiState.update {
             it.copy(
                 boardState = restored,
                 moveHistory = newMoves,
                 sanHistory = newSans,
                 stateSnapshots = newSnaps,
-                termination = ChessMoveGenerator.gameTermination(restored),
+                termination = newTerm,
                 isAiThinking = false,
                 guidedWarning = null,
                 reviewPly = null
             )
+        }
+        if (newTerm is GameTermination.InProgress && newMoves.isNotEmpty()) {
+            ensureClockRunning()
         }
     }
 
@@ -339,8 +512,10 @@ class PlayViewModel(
 
     fun importFen(fen: String) {
         try {
-            val state = ChessBoardState.fromFen(fen)
+            val variant = _uiState.value.variant
+            val state = ChessBoardState.fromFen(fen, variant = variant)
             aiJob?.cancel()
+            clockJob?.cancel()
             _uiState.update {
                 it.copy(
                     initialFen = fen.trim(),
@@ -363,7 +538,11 @@ class PlayViewModel(
     fun importPgn(pgn: String) {
         PgnCodec.importPgn(pgn).onSuccess { parsed ->
             aiJob?.cancel()
-            var state = ChessBoardState.fromFen(parsed.initialFen)
+            clockJob?.cancel()
+            val headerVariant = ChessVariant.entries.firstOrNull {
+                it.displayName.equals(parsed.headers["Variant"], ignoreCase = true)
+            } ?: ChessVariant.STANDARD
+            var state = ChessBoardState.fromFen(parsed.initialFen, variant = headerVariant)
             val snapshots = mutableListOf(state)
             parsed.moves.forEach { move ->
                 state = state.applyMove(move)
@@ -371,6 +550,7 @@ class PlayViewModel(
             }
             _uiState.update {
                 it.copy(
+                    variant = headerVariant,
                     initialFen = parsed.initialFen,
                     boardState = state,
                     moveHistory = parsed.moves,
@@ -409,7 +589,8 @@ class PlayViewModel(
                 ChessSearchEngine.analyzeGameMoves(
                     initialFen = snap.initialFen,
                     moves = snap.moveHistory,
-                    depth = 2
+                    depth = 2,
+                    variant = snap.variant
                 )
             }
             val initialFocusPly = analyzed.firstOrNull {
@@ -449,9 +630,10 @@ class PlayViewModel(
         val summary = "Accuracy $accuracy% | Blunders: $blunders, Mistakes: $mistakes, Inaccuracies: $inaccuracies"
 
         val term = snap.termination
-        val playerWon = term is GameTermination.Checkmate && term.winner == snap.playerColor
-        val playerLost = term is GameTermination.Checkmate && term.winner != snap.playerColor
-        val isDraw = term !is GameTermination.InProgress && term !is GameTermination.Checkmate
+        val winner = term.winnerOrNull()
+        val playerWon = winner != null && winner == snap.playerColor
+        val playerLost = winner != null && winner != snap.playerColor
+        val isDraw = term !is GameTermination.InProgress && winner == null
 
         repository.saveCompletedGame(
             userId = userId,
@@ -533,6 +715,12 @@ class PlayViewModel(
                     }
                 }
         }
+    }
+
+    override fun onCleared() {
+        aiJob?.cancel()
+        clockJob?.cancel()
+        super.onCleared()
     }
 
     class Factory(

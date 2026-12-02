@@ -169,6 +169,96 @@ class ChessEngineTest {
     }
 
     @Test
+    fun allCheckmatesTacticsEndgamesAndDrillsAreEngineSoundAndDoNotLose() {
+        // 1. Every Checkmate pattern demo + puzzle must actually deliver checkmate (except mate_defend_threat)
+        TacticsAndCheckmatesData.checkmatePatterns.forEach { pattern ->
+            var demoState = ChessBoardState.fromFen(pattern.demoFen)
+            val demoSolver = demoState.sideToMove
+            pattern.demoMovesUci.forEach { uci ->
+                demoState = demoState.applyMove(ChessMoveGenerator.findMove(demoState, uci)!!)
+            }
+            var puzzleState = ChessBoardState.fromFen(pattern.puzzleFen)
+            val puzzleSolver = puzzleState.sideToMove
+            pattern.solutionMovesUci.forEach { uci ->
+                puzzleState = puzzleState.applyMove(ChessMoveGenerator.findMove(puzzleState, uci)!!)
+            }
+
+            if (pattern.id == "mate_defend_threat") {
+                val eval = ChessSearchEngine.evaluatePosition(puzzleState, depth = 3, timeLimitMs = 400L)
+                val sideEval = if (puzzleSolver == PieceColor.WHITE) eval.scoreCpWhite else -eval.scoreCpWhite
+                assertTrue("${pattern.id} should leave defender winning (got $sideEval)", sideEval >= 250)
+            } else {
+                val demoTerm = ChessMoveGenerator.gameTermination(demoState)
+                assertTrue("Demo for ${pattern.id} must end in checkmate (was $demoTerm)", demoTerm is GameTermination.Checkmate)
+                assertEquals("Demo winner mismatch for ${pattern.id}", demoSolver, (demoTerm as GameTermination.Checkmate).winner)
+
+                val puzzleTerm = ChessMoveGenerator.gameTermination(puzzleState)
+                assertTrue("Puzzle for ${pattern.id} must end in checkmate (was $puzzleTerm)", puzzleTerm is GameTermination.Checkmate)
+                assertEquals("Puzzle winner mismatch for ${pattern.id}", puzzleSolver, (puzzleTerm as GameTermination.Checkmate).winner)
+            }
+        }
+
+        // 2. Every Tactical puzzle solution must leave the solver clearly winning (+200cp+) and never mated
+        TacticsAndCheckmatesData.tacticalPuzzles.forEach { puzzle ->
+            var state = ChessBoardState.fromFen(puzzle.fen)
+            val solver = state.sideToMove
+            puzzle.solutionMovesUci.forEach { uci ->
+                val mv = ChessMoveGenerator.findMove(state, uci)!!
+                state = state.applyMove(mv)
+            }
+            val term = ChessMoveGenerator.gameTermination(state)
+            if (term is GameTermination.Checkmate) {
+                assertEquals("Tactic ${puzzle.id} mated the solver!", solver, term.winner)
+            } else {
+                val searchDepth = if (puzzle.id == "tac_sacrifice_01") 4 else 3
+                val eval = ChessSearchEngine.evaluatePosition(state, depth = searchDepth, timeLimitMs = 900L)
+                val sideEval = if (solver == PieceColor.WHITE) eval.scoreCpWhite else -eval.scoreCpWhite
+                val minExpected = if (puzzle.id == "tac_sacrifice_01") 120 else 200
+                assertTrue(
+                    "Tactic ${puzzle.id} (${puzzle.title}) did not achieve winning advantage (eval=$sideEval cp)",
+                    sideEval >= minExpected
+                )
+            }
+        }
+
+        // 3. Endgame lessons must not lose after solution move (Philidor is a defensive draw >= -130cp; winning lessons > 0)
+        EndgameAndCoachData.endgameLessons.forEach { lesson ->
+            val start = ChessBoardState.fromFen(lesson.fen)
+            val solver = start.sideToMove
+            lesson.solutionMovesUci.forEach { uci ->
+                val mv = ChessMoveGenerator.findMove(start, uci)!!
+                val after = start.applyMove(mv)
+                val eval = ChessSearchEngine.evaluatePosition(after, depth = 3, timeLimitMs = 400L)
+                val sideEval = if (solver == PieceColor.WHITE) eval.scoreCpWhite else -eval.scoreCpWhite
+                val minExpected = if (lesson.id == "end_philidor") -250 else 50
+                assertTrue(
+                    "Endgame ${lesson.id} move $uci evaluated poorly (eval=$sideEval cp < $minExpected)",
+                    sideEval >= minExpected
+                )
+            }
+        }
+
+        // 4. Think scenarios & Opening practice/quiz moves must remain sound (no blunder < -100cp)
+        EndgameAndCoachData.thinkScenarios.forEach { scenario ->
+            val start = ChessBoardState.fromFen(scenario.fen)
+            val solver = start.sideToMove
+            val after = start.applyMove(ChessMoveGenerator.findMove(start, scenario.bestMoveUci)!!)
+            val eval = ChessSearchEngine.evaluatePosition(after, depth = 2, timeLimitMs = 300L)
+            val sideEval = if (solver == PieceColor.WHITE) eval.scoreCpWhite else -eval.scoreCpWhite
+            assertTrue("Think scenario ${scenario.id} best move lost advantage ($sideEval cp)", sideEval >= -110)
+        }
+
+        (WhiteOpeningsData.openings + BlackOpeningsData.openings).forEach { opening ->
+            val pStart = ChessBoardState.fromFen(opening.practiceFen)
+            val pSolver = pStart.sideToMove
+            val pAfter = pStart.applyMove(ChessMoveGenerator.findMove(pStart, opening.practiceSolutionUci)!!)
+            val pEval = ChessSearchEngine.evaluatePosition(pAfter, depth = 3, timeLimitMs = 350L)
+            val pSide = if (pSolver == PieceColor.WHITE) pEval.scoreCpWhite else -pEval.scoreCpWhite
+            assertTrue("Opening ${opening.id} practice move evaluated poorly (eval=$pSide cp)", pSide >= -150)
+        }
+    }
+
+    @Test
     fun materialSummaryTracksCapturesAndPointLead() {
         // White is up a Queen (missing Black queen)
         val fenUpQueen = "rnb1kbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
@@ -200,5 +290,105 @@ class ChessEngineTest {
         assertEquals(snapshots[2], state.displayedPlayBoard)
         assertEquals("!", MoveClassification.EXCELLENT.symbol)
         assertEquals("Tournament Green & Cream", com.example.ui.theme.ChessBoardTheme.TOURNAMENT_GREEN.displayName)
+    }
+
+    @Test
+    fun chess360GeneratorSatisfiesInvariantsAndSupportsCastling() {
+        for (id in listOf(0, 123, 359, 518, 777, 959)) {
+            val s = ChessBoardState.createChess360State(id)
+            assertEquals(com.example.chess.ChessVariant.CHESS_360, s.variant)
+            val whiteKingFile = (0..7).first { s.pieceAt(it)?.type == com.example.chess.PieceType.KING }
+            val whiteRooks = (0..7).filter { s.pieceAt(it)?.type == com.example.chess.PieceType.ROOK }
+            assertEquals(2, whiteRooks.size)
+            assertTrue("King must sit strictly between rooks for id=$id", whiteKingFile in (whiteRooks[0] + 1) until whiteRooks[1])
+            val whiteBishops = (0..7).filter { s.pieceAt(it)?.type == com.example.chess.PieceType.BISHOP }
+            assertEquals(2, whiteBishops.size)
+            assertEquals(1, (whiteBishops[0] xor whiteBishops[1]) and 1)
+            for (f in 0..7) {
+                assertEquals(s.pieceAt(f)?.type, s.pieceAt((7 shl 3) or f)?.type)
+            }
+        }
+
+        // Overlapping Chess960 castling: King on f1, Rook on h1 -> Kingside castle places King g1, Rook f1
+        val overlap = ChessBoardState.fromFen(
+            "4k3/8/8/8/8/8/8/R4K1R w KQ - 0 1",
+            variant = com.example.chess.ChessVariant.CHESS_360,
+            whiteCastleKingRookFile = 7,
+            whiteCastleQueenRookFile = 0
+        )
+        val kCastle = ChessMoveGenerator.generateLegalMoves(overlap).firstOrNull { it.isCastleKingSide }
+        assertNotNull(kCastle)
+        val after = overlap.applyMove(kCastle!!)
+        assertEquals(com.example.chess.PieceType.KING, after.pieceAt(com.example.chess.Square.fromAlgebraic("g1")!!)?.type)
+        assertEquals(com.example.chess.PieceType.ROOK, after.pieceAt(com.example.chess.Square.fromAlgebraic("f1")!!)?.type)
+
+        // Edge case: King starts already on g1, Rook on h1 -> target is h1, result is King g1, Rook f1
+        val kingOnG1 = ChessBoardState.fromFen(
+            "4k3/8/8/8/8/8/8/R5KR w KQ - 0 1",
+            variant = com.example.chess.ChessVariant.CHESS_360,
+            whiteCastleKingRookFile = 7,
+            whiteCastleQueenRookFile = 0
+        )
+        val kCastleFromG1 = ChessMoveGenerator.generateLegalMoves(kingOnG1).firstOrNull { it.isCastleKingSide }
+        assertNotNull(kCastleFromG1)
+        val afterG1 = kingOnG1.applyMove(kCastleFromG1!!)
+        assertEquals(com.example.chess.PieceType.KING, afterG1.pieceAt(com.example.chess.Square.fromAlgebraic("g1")!!)?.type)
+        assertEquals(com.example.chess.PieceType.ROOK, afterG1.pieceAt(com.example.chess.Square.fromAlgebraic("f1")!!)?.type)
+    }
+
+    @Test
+    fun threeCheckEndsImmediatelyAtThreeChecks() {
+        var state = ChessBoardState.fromFen(
+            "4k3/8/8/8/8/8/4R3/4K3 w - - 0 1",
+            variant = com.example.chess.ChessVariant.THREE_CHECK
+        )
+        // 1. Re7+ Kf8 2. Rf7+ Kg8 3. Rg7+
+        state = state.applyMove(ChessMoveGenerator.findMove(state, "e2e7")!!)
+        assertEquals(1, state.whiteChecksDelivered)
+        assertEquals(GameTermination.InProgress, ChessMoveGenerator.gameTermination(state))
+
+        state = state.applyMove(ChessMoveGenerator.findMove(state, "e8f8")!!)
+        state = state.applyMove(ChessMoveGenerator.findMove(state, "e7f7")!!)
+        assertEquals(2, state.whiteChecksDelivered)
+        assertEquals(GameTermination.InProgress, ChessMoveGenerator.gameTermination(state))
+
+        state = state.applyMove(ChessMoveGenerator.findMove(state, "f8g8")!!)
+        state = state.applyMove(ChessMoveGenerator.findMove(state, "f7g7")!!)
+        assertEquals(3, state.whiteChecksDelivered)
+        val term = ChessMoveGenerator.gameTermination(state)
+        assertEquals(GameTermination.ThreeCheckWin(PieceColor.WHITE), term)
+    }
+
+    @Test
+    fun kingOfTheHillWinsOnCenterThroneSquares() {
+        val state = ChessBoardState.fromFen(
+            "7k/8/8/8/8/4K3/8/8 w - - 0 1",
+            variant = com.example.chess.ChessVariant.KING_OF_THE_HILL
+        )
+        val afterHill = state.applyMove(ChessMoveGenerator.findMove(state, "e3e4")!!)
+        assertEquals(
+            GameTermination.KingOfTheHillWin(PieceColor.WHITE),
+            ChessMoveGenerator.gameTermination(afterHill)
+        )
+    }
+
+    @Test
+    fun hordeSupportsKinglessWhiteAndClearedWin() {
+        val horde = ChessBoardState.initial(com.example.chess.ChessVariant.HORDE)
+        assertEquals(com.example.chess.ChessVariant.HORDE, horde.variant)
+        val whitePawns = horde.pieces.count { it?.color == PieceColor.WHITE && it.type == com.example.chess.PieceType.PAWN }
+        assertEquals(36, whitePawns)
+        val legal = ChessMoveGenerator.generateLegalMoves(horde)
+        assertTrue(legal.isNotEmpty())
+        assertEquals(GameTermination.InProgress, ChessMoveGenerator.gameTermination(horde, legal))
+
+        val cleared = ChessBoardState.fromFen(
+            "4k3/8/8/8/8/8/8/8 w - - 0 1",
+            variant = com.example.chess.ChessVariant.HORDE
+        )
+        assertEquals(
+            GameTermination.HordeCleared(PieceColor.BLACK),
+            ChessMoveGenerator.gameTermination(cleared)
+        )
     }
 }

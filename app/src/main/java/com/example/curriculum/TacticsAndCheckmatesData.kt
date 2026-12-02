@@ -14,10 +14,10 @@ object TacticsAndCheckmatesData {
                 "Rook / Queen: Delivers check along the entire 8th rank.",
                 "Enemy Pawns (f7, g7, h7): Act as a wall trapping their own king."
             ),
-            puzzleFen = "3r2k1/5ppp/8/8/8/8/1Q3PPP/3R2K1 w - - 0 1",
-            puzzlePrompt = "Mate in 2: Black's d8 rook guards the back rank. Deflect the defender!",
-            solutionMovesUci = listOf("b2b8", "d8b8", "d1d8"),
-            solutionExplanation = "1. Qb8+! forces 1...Rxb8, overloading and deflecting the only back-rank defender so 2. Rd8# lands cleanly.",
+            puzzleFen = "2rq2k1/5ppp/8/8/8/3Q3P/5PP1/3R2K1 w - - 0 1",
+            puzzlePrompt = "Mate in 2: Black's queen and rook guard the back rank. Lead with your queen to break through!",
+            solutionMovesUci = listOf("d3d8", "c8d8", "d1d8"),
+            solutionExplanation = "1. Qxd8+! forces 1...Rxd8, eliminating the defenders so 2. Rxd8# delivers clean back-rank checkmate.",
             difficulty = 2
         ),
         CheckmatePatternEntry(
@@ -253,14 +253,14 @@ object TacticsAndCheckmatesData {
             theme = "Fork",
             difficulty = 1,
             ratingEstimate = 1050,
-            fen = "4k1q1/8/8/3N4/8/8/8/4K3 w - - 0 1",
+            fen = "4k1q1/pp3p1p/8/3N4/8/8/PP3P1P/3RK3 w - - 0 1",
             prompt = "Find the forcing knight jump that attacks Black's king and queen simultaneously.",
             solutionMovesUci = listOf("d5f6"),
             hints = listOf(
-                "Look for a square that attacks both e8 (king) and g8 (queen).",
+                "Look for a square that attacks both e8 (king) and g8 (queen) with no pawns guarding it.",
                 "Jump to f6 with check!"
             ),
-            explanation = "1. Nf6+! forks the Black king on e8 and the queen on g8, winning the queen cleanly."
+            explanation = "1. Nf6+! forks the Black king on e8 and the queen on g8, winning the queen and leaving White up a full rook and knight."
         ),
         TacticalPuzzleEntry(
             id = "tac_fork_02",
@@ -268,14 +268,14 @@ object TacticsAndCheckmatesData {
             theme = "Fork",
             difficulty = 2,
             ratingEstimate = 1220,
-            fen = "r3k3/pp3ppp/8/3N4/8/8/PPP2PPP/4K3 w - - 0 1",
+            fen = "r3k3/pp3ppp/8/3N4/8/8/PPP2PPP/4K2R w - - 0 1",
             prompt = "White's knight on d5 eyes a critical square that forks the king and rook.",
-            solutionMovesUci = listOf("d5c7"),
+            solutionMovesUci = listOf("d5c7", "e8d7", "c7a8"),
             hints = listOf(
                 "Check all squares within a knight's reach of e8 and a8.",
                 "Jumping to c7 gives check to the king on e8 while attacking the a8 rook."
             ),
-            explanation = "1. Nc7+! forks the king on e8 and the rook on a8, winning the exchange or full rook cleanly."
+            explanation = "1. Nc7+! forks the king on e8 and the rook on a8; after 1...Kd7 2. Nxa8 White wins a full rook cleanly."
         ),
         TacticalPuzzleEntry(
             id = "tac_pin_01",
@@ -283,14 +283,14 @@ object TacticsAndCheckmatesData {
             theme = "Pin",
             difficulty = 2,
             ratingEstimate = 1260,
-            fen = "4k3/3q4/8/8/8/5B2/8/4K3 w - - 0 1",
-            prompt = "Black's queen on d7 sits directly in front of the king on e8. Find the diagonal pin that wins the queen!",
+            fen = "4k3/p2q1ppp/8/1P6/8/5B2/P4PPP/4K2R w - - 0 1",
+            prompt = "Black's queen on d7 sits directly in front of the king on e8, and your b5 pawn guards c6. Pin the queen!",
             solutionMovesUci = listOf("f3c6"),
             hints = listOf(
                 "Look at the diagonal alignment between d7 (Queen) and e8 (King).",
-                "Move your light-squared bishop to c6 to pin the queen to the king."
+                "Move your light-squared bishop to c6, protected by the b5 pawn, to pin the queen to the king."
             ),
-            explanation = "1. Bc6! pins Black's queen to the king on e8. Since the bishop is worth 3 and the queen 9, White wins the queen!"
+            explanation = "1. Bc6! is protected by b5 and pins Black's queen to the king on e8, winning the queen for a bishop."
         ),
         TacticalPuzzleEntry(
             id = "tac_skewer_01",
@@ -298,14 +298,14 @@ object TacticsAndCheckmatesData {
             theme = "Skewer",
             difficulty = 2,
             ratingEstimate = 1280,
-            fen = "6q1/8/4k3/8/8/8/8/4KB2 w - - 0 1",
+            fen = "6q1/pp5p/4k3/8/8/8/P5PP/4KB2 w - - 0 1",
             prompt = "Black's king and queen are aligned on a light diagonal. Force the king to step aside!",
             solutionMovesUci = listOf("f1c4"),
             hints = listOf(
                 "Look at the a2-g8 diagonal containing Black's king (e6) and queen (g8).",
                 "Swing your light-squared bishop to c4 with check!"
             ),
-            explanation = "1. Bc4+! skewers the king on e6 to the queen on g8. Once the king moves out of check, White captures the queen."
+            explanation = "1. Bc4+! skewers the king on e6 to the queen on g8. Once the king moves out of check, White captures the queen and wins easily."
         ),
         TacticalPuzzleEntry(
             id = "tac_discovered_01",
@@ -313,14 +313,14 @@ object TacticsAndCheckmatesData {
             theme = "Discovered Attack",
             difficulty = 3,
             ratingEstimate = 1380,
-            fen = "8/8/2k5/3q4/8/3N4/8/3RK3 w - - 0 1",
+            fen = "8/6pp/2k5/3q4/8/3N4/6PP/3RK3 w - - 0 1",
             prompt = "Your rook on d1 aims through your knight toward Black's queen on d5. Unleash a discovered attack with check!",
             solutionMovesUci = listOf("d3b4"),
             hints = listOf(
                 "Moving the d3 knight uncovers the d1 rook onto Black's queen.",
                 "Find the knight square that gives check to the king on c6!"
             ),
-            explanation = "1. Nb4+! delivers check while the d1 rook attacks the Black queen on d5—winning the queen on the next move."
+            explanation = "1. Nb4+! delivers check while the d1 rook attacks the Black queen on d5—leaving White a full rook ahead after capturing the queen."
         ),
         TacticalPuzzleEntry(
             id = "tac_double_01",
@@ -328,14 +328,14 @@ object TacticsAndCheckmatesData {
             theme = "Double Attack",
             difficulty = 2,
             ratingEstimate = 1240,
-            fen = "r3k3/1pp2ppp/8/8/8/8/PP3PPP/3QK2R w - - 0 1",
+            fen = "r3k3/p1p1bppp/8/8/8/8/PPQ2PPP/4K3 w - - 0 1",
             prompt = "Black's king sits uncastled on e8 and the a8 rook is undefended. Strike both targets at once!",
-            solutionMovesUci = listOf("d1a4"),
+            solutionMovesUci = listOf("c2c6"),
             hints = listOf(
-                "Look for an open diagonal to e8 combined with an open a-file.",
-                "Move your queen to a4 with check!"
+                "Look along the c-file for a square that checks e8 diagonally while hitting a8.",
+                "Move your queen to c6 with check!"
             ),
-            explanation = "1. Qa4+! attacks both the king on e8 and the undefended rook on a8 simultaneously."
+            explanation = "1. Qc6+! forks the king on e8 and the undefended rook on a8 simultaneously, winning a clean rook."
         ),
         TacticalPuzzleEntry(
             id = "tac_deflection_01",
@@ -343,14 +343,14 @@ object TacticsAndCheckmatesData {
             theme = "Deflection",
             difficulty = 3,
             ratingEstimate = 1440,
-            fen = "3r2k1/5ppp/8/8/8/1Q6/5PPP/3R2K1 w - - 0 1",
-            prompt = "Black's rook on d8 is the sole defender of the 8th rank. Deflect it away from its duty!",
-            solutionMovesUci = listOf("b3b8"),
+            fen = "3r2k1/p4ppp/3q4/8/4Q3/7P/P4PP1/3R2K1 w - - 0 1",
+            prompt = "Black's d8 rook is overloaded—defending both the d6 queen and the e8 back-rank mate square. Strike d6!",
+            solutionMovesUci = listOf("d1d6"),
             hints = listOf(
-                "Black's rook on d8 is the sole defender of the d8 square.",
-                "Place your queen directly on b8 to force the rook off the d-file!"
+                "Black's rook on d8 cannot both recapture on d6 and guard e8.",
+                "Play 1. Rxd6!—if 1...Rxd6, 2. Qe8# is checkmate!"
             ),
-            explanation = "1. Qb8! forces 1...Rxb8, deflecting the rook from d8 so 2. Rxd8# finishes the game."
+            explanation = "1. Rxd6! wins Black's queen by deflection: 1...Rxd6 allows immediate 2. Qe8# back-rank checkmate!"
         ),
         TacticalPuzzleEntry(
             id = "tac_attraction_01",
@@ -358,14 +358,14 @@ object TacticsAndCheckmatesData {
             theme = "Attraction",
             difficulty = 4,
             ratingEstimate = 1520,
-            fen = "3rkr2/3ppp2/7q/8/8/6N1/8/4R1K1 w - - 0 1",
+            fen = "3rkn2/3ppp1p/7q/8/8/6N1/5PPP/3QR1K1 w - - 0 1",
             prompt = "Black's queen sits on h6 while the king rests on e8. Use an attraction sacrifice to lure the king onto a fork square!",
             solutionMovesUci = listOf("e1e7", "e8e7", "g3f5"),
             hints = listOf(
                 "Look for a way to pull Black's king onto e7 where a knight fork awaits.",
                 "Sacrifice the rook with 1. Rxe7+ to force 1...Kxe7, then fork king and queen!"
             ),
-            explanation = "1. Rxe7+! attracts the king onto e7 (the only legal reply), walking straight into 2. Nf5+ forking the king and h6 queen."
+            explanation = "1. Rxe7+! attracts the king onto e7 (the only legal reply), walking straight into 2. Nf5+ winning the queen and leaving White up a queen for a rook."
         ),
         TacticalPuzzleEntry(
             id = "tac_removing_defender_01",
@@ -374,13 +374,13 @@ object TacticsAndCheckmatesData {
             difficulty = 3,
             ratingEstimate = 1410,
             fen = "3r2k1/5npp/8/8/2B5/7P/5PP1/3R2K1 w - - 0 1",
-            prompt = "You would love to capture Black's d8 rook, but the knight on f7 guards it. Eliminate the defender with tempo!",
-            solutionMovesUci = listOf("c4f7"),
+            prompt = "You want to capture Black's d8 rook, but the knight on f7 guards it. Eliminate the defender with tempo and take the rook!",
+            solutionMovesUci = listOf("c4f7", "g8f7", "d1d8"),
             hints = listOf(
                 "Black's f7 knight defends d8.",
-                "Eliminate the defender on f7 with check!"
+                "Eliminate the defender on f7 with check, then capture the d8 rook!"
             ),
-            explanation = "1. Bxf7+! removes the f7 knight defending d8 with check, winning the rook on the next move."
+            explanation = "1. Bxf7+! removes the f7 defender with check; after 1...Kxf7 2. Rxd8 White wins a full rook cleanly."
         ),
         TacticalPuzzleEntry(
             id = "tac_zwischenzug_01",
@@ -388,14 +388,14 @@ object TacticsAndCheckmatesData {
             theme = "Zwischenzug",
             difficulty = 4,
             ratingEstimate = 1560,
-            fen = "3r2k1/5ppp/8/8/8/5B1P/4RPK1/3q4 w - - 0 1",
-            prompt = "Black just captured on d1! Instead of recapturing automatically, insert a forcing in-between check first.",
-            solutionMovesUci = listOf("e2e8", "d8e8", "f3d1"),
+            fen = "3r2k1/5ppp/8/8/8/1Q5P/4RPK1/3q4 w - - 0 1",
+            prompt = "Capturing 1. Qxd1 immediately allows 1...Rxd1 and an equal endgame. Insert a forcing in-between check first!",
+            solutionMovesUci = listOf("e2e8", "d8e8", "b3d1"),
             hints = listOf(
-                "Recapturing 1. Bxd1 immediately allows 1...Rxd1, leaving Black ahead.",
-                "Insert a forcing in-between check (Zwischenzug) with your rook before taking the queen!"
+                "Recapturing 1. Qxd1 immediately allows 1...Rxd1 with equality.",
+                "Insert a forcing in-between check (Zwischenzug) with your rook on e8 before taking the queen!"
             ),
-            explanation = "1. Re8+! (Zwischenzug) forces 1...Rxe8, pulling Black's rook off the d-file so 2. Bxd1 wins the queen cleanly."
+            explanation = "1. Re8+! (Zwischenzug) forces 1...Rxe8, deflecting Black's rook off the d-file so 2. Qxd1 leaves White with a winning Queen vs Rook advantage."
         ),
         TacticalPuzzleEntry(
             id = "tac_sacrifice_01",
@@ -403,14 +403,14 @@ object TacticsAndCheckmatesData {
             theme = "Sacrifices",
             difficulty = 3,
             ratingEstimate = 1460,
-            fen = "r1bq1rk1/pppn1ppp/4p3/3p4/3P4/3BPN2/PPPN1PPP/R1BQ1RK1 w - - 0 8",
-            prompt = "Black castled without a knight on f6 to guard h7. Launch the classic Greek Gift sacrifice!",
-            solutionMovesUci = listOf("d3h7"),
+            fen = "r1b2rk1/ppq2ppp/2nbp3/3p4/3P4/3BPN2/PPPN1PPP/R1BQ1RK1 w - - 0 8",
+            prompt = "Black castled with no knight able to reach f6 or defend g5. Launch the classic Greek Gift sacrifice and follow up with Ng5+!",
+            solutionMovesUci = listOf("d3h7", "g8h7", "f3g5"),
             hints = listOf(
-                "Black has no defender on f6 guarding the h7 pawn.",
-                "Strike h7 with your light-squared bishop!"
+                "Black has no defender guarding h7 or able to reach f6, and g5 is unguarded.",
+                "Strike h7 with your light-squared bishop, then jump Nf3-g5+!"
             ),
-            explanation = "1. Bxh7+! initiates the classic Greek Gift sacrifice, exposing Black's king to Ng5+ and Qh5+."
+            explanation = "1. Bxh7+! Kxh7 2. Ng5+! launches an unstoppable Greek Gift attack—without ...Nf6 available, Black cannot defend h7 against Qh5."
         )
     )
 }

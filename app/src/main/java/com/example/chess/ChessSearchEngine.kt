@@ -138,9 +138,10 @@ object ChessSearchEngine {
     fun analyzeGameMoves(
         initialFen: String,
         moves: List<ChessMove>,
-        depth: Int = 2
+        depth: Int = 2,
+        variant: ChessVariant = ChessVariant.STANDARD
     ): List<AnalyzedMove> {
-        var state = ChessBoardState.fromFen(initialFen)
+        var state = ChessBoardState.fromFen(initialFen, variant = variant)
         val analyzed = ArrayList<AnalyzedMove>(moves.size)
 
         for ((ply, move) in moves.withIndex()) {
@@ -271,6 +272,8 @@ object ChessSearchEngine {
             return 0
         }
 
+        variantTerminalScore(state, depth)?.let { return it }
+
         val ttEntry = tt[state.zobristHash]
         var alpha = alphaInit
         var beta = betaInit
@@ -322,6 +325,34 @@ object ChessSearchEngine {
         return bestScore
     }
 
+    private fun variantTerminalScore(state: ChessBoardState, depth: Int): Int? {
+        val plyAdjust = 10 - min(9, depth)
+        val winScore = MATE_SCORE - plyAdjust
+        val lossScore = -MATE_SCORE + plyAdjust
+        val winner = when (state.variant) {
+            ChessVariant.THREE_CHECK -> when {
+                state.whiteChecksDelivered >= 3 -> PieceColor.WHITE
+                state.blackChecksDelivered >= 3 -> PieceColor.BLACK
+                else -> null
+            }
+            ChessVariant.KING_OF_THE_HILL -> {
+                val wk = state.findKing(PieceColor.WHITE)
+                val bk = state.findKing(PieceColor.BLACK)
+                when {
+                    wk != null && wk.file in 3..4 && wk.rank in 3..4 -> PieceColor.WHITE
+                    bk != null && bk.file in 3..4 && bk.rank in 3..4 -> PieceColor.BLACK
+                    else -> null
+                }
+            }
+            ChessVariant.HORDE -> {
+                val whiteHasPiece = state.pieces.any { it?.color == PieceColor.WHITE }
+                if (!whiteHasPiece) PieceColor.BLACK else null
+            }
+            else -> null
+        } ?: return null
+        return if (winner == state.sideToMove) winScore else lossScore
+    }
+
     private fun quiescence(
         state: ChessBoardState,
         alphaInit: Int,
@@ -329,6 +360,7 @@ object ChessSearchEngine {
         style: AiStyle,
         qDepth: Int
     ): Int {
+        variantTerminalScore(state, 0)?.let { return it }
         val standPat = evaluateSideToMove(state, style)
         if (standPat >= beta) return beta
         var alpha = max(alphaInit, standPat)
@@ -437,6 +469,26 @@ object ChessSearchEngine {
 
         if (whiteBishops >= 2) score += if (style == AiStyle.POSITIONAL) 38 else 25
         if (blackBishops >= 2) score -= if (style == AiStyle.POSITIONAL) 38 else 25
+
+        when (state.variant) {
+            ChessVariant.THREE_CHECK -> {
+                score += state.whiteChecksDelivered * 165
+                score -= state.blackChecksDelivered * 165
+                if (state.whiteChecksDelivered == 2) score += 220
+                if (state.blackChecksDelivered == 2) score -= 220
+            }
+            ChessVariant.KING_OF_THE_HILL -> {
+                state.findKing(PieceColor.WHITE)?.let { wk ->
+                    val dist = minOf(abs(wk.file - 3), abs(wk.file - 4)) + minOf(abs(wk.rank - 3), abs(wk.rank - 4))
+                    score += (4 - dist.coerceAtMost(4)) * 55
+                }
+                state.findKing(PieceColor.BLACK)?.let { bk ->
+                    val dist = minOf(abs(bk.file - 3), abs(bk.file - 4)) + minOf(abs(bk.rank - 3), abs(bk.rank - 4))
+                    score -= (4 - dist.coerceAtMost(4)) * 55
+                }
+            }
+            else -> Unit
+        }
 
         return score
     }

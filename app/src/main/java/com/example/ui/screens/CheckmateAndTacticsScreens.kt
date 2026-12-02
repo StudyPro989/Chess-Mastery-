@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.dp
 import com.example.chess.ChessBoardState
 import com.example.chess.ChessMove
 import com.example.chess.ChessMoveGenerator
+import com.example.chess.GameTermination
 import com.example.chess.PgnCodec
 import com.example.chess.PieceColor
 import com.example.curriculum.CheckmatePatternEntry
@@ -102,8 +103,11 @@ fun CheckmateAcademyScreen(
 
     val onBoardMove: (ChessMove) -> Unit = { move ->
         val expectedUci = activePattern.solutionMovesUci.getOrNull(stepIdx)
-        if (move.toUci() == expectedUci) {
-            var nextState = boardState.applyMove(move)
+        val afterMove = boardState.applyMove(move)
+        val deliversFinalMate = stepIdx >= activePattern.solutionMovesUci.lastIndex &&
+            ChessMoveGenerator.gameTermination(afterMove) is GameTermination.Checkmate
+        if (move.toUci() == expectedUci || deliversFinalMate) {
+            var nextState = afterMove
             var nextIdx = stepIdx + 1
             if (nextIdx < activePattern.solutionMovesUci.size) {
                 val replyUci = activePattern.solutionMovesUci[nextIdx]

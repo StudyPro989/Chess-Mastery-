@@ -4,6 +4,9 @@ object Zobrist {
     private val pieceKeys = Array(12) { LongArray(64) }
     private val castlingKeys = LongArray(16)
     private val enPassantKeys = LongArray(8)
+    private val variantKeys = LongArray(16)
+    private val whiteCheckKeys = LongArray(8)
+    private val blackCheckKeys = LongArray(8)
     val sideKey: Long
 
     init {
@@ -21,6 +24,9 @@ object Zobrist {
         }
         for (c in 0 until 16) castlingKeys[c] = nextRand()
         for (f in 0 until 8) enPassantKeys[f] = nextRand()
+        for (v in 0 until 16) variantKeys[v] = nextRand()
+        for (w in 0 until 8) whiteCheckKeys[w] = nextRand()
+        for (b in 0 until 8) blackCheckKeys[b] = nextRand()
         sideKey = nextRand()
     }
 
@@ -40,7 +46,10 @@ object Zobrist {
         pieces: Array<Piece?>,
         sideToMove: PieceColor,
         castling: CastlingRights,
-        enPassantSquare: Square?
+        enPassantSquare: Square?,
+        variant: ChessVariant = ChessVariant.STANDARD,
+        whiteChecksDelivered: Int = 0,
+        blackChecksDelivered: Int = 0
     ): Long {
         var h = 0L
         for (sq in 0 until 64) {
@@ -54,6 +63,11 @@ object Zobrist {
             (if (castling.blackQueenSide) 8 else 0)
         h = h xor castlingKeys[cIdx]
         if (enPassantSquare != null) h = h xor enPassantKeys[enPassantSquare.file]
+        h = h xor variantKeys[variant.ordinal and 15]
+        if (variant == ChessVariant.THREE_CHECK) {
+            h = h xor whiteCheckKeys[whiteChecksDelivered.coerceIn(0, 7)]
+            h = h xor blackCheckKeys[blackChecksDelivered.coerceIn(0, 7)]
+        }
         return h
     }
 }
@@ -65,9 +79,24 @@ class ChessBoardState(
     val enPassantSquare: Square?,
     val halfMoveClock: Int,
     val fullMoveNumber: Int,
-    val positionCounts: Map<Long, Int>
+    val positionCounts: Map<Long, Int>,
+    val variant: ChessVariant = ChessVariant.STANDARD,
+    val whiteChecksDelivered: Int = 0,
+    val blackChecksDelivered: Int = 0,
+    val whiteCastleKingRookFile: Int = 7,
+    val whiteCastleQueenRookFile: Int = 0,
+    val blackCastleKingRookFile: Int = 7,
+    val blackCastleQueenRookFile: Int = 0
 ) {
-    val zobristHash: Long = Zobrist.hash(pieces, sideToMove, castlingRights, enPassantSquare)
+    val zobristHash: Long = Zobrist.hash(
+        pieces = pieces,
+        sideToMove = sideToMove,
+        castling = castlingRights,
+        enPassantSquare = enPassantSquare,
+        variant = variant,
+        whiteChecksDelivered = whiteChecksDelivered,
+        blackChecksDelivered = blackChecksDelivered
+    )
 
     fun pieceAt(square: Square): Piece? = pieces[square.index]
     fun pieceAt(index: Int): Piece? = pieces[index]
@@ -115,23 +144,33 @@ class ChessBoardState(
             ?: throw IllegalStateException("No piece at ${move.from.toAlgebraic()}")
         val captured = nextPieces[move.to.index]
 
-        nextPieces[move.from.index] = null
-        val placedPiece = if (move.promotion != null) Piece(moving.color, move.promotion) else moving
-        nextPieces[move.to.index] = placedPiece
-
-        if (move.isEnPassant) {
-            val captureRank = if (moving.color == PieceColor.WHITE) move.to.rank - 1 else move.to.rank + 1
-            nextPieces[(captureRank shl 3) or move.to.file] = null
-        }
-
         if (move.isCastleKingSide) {
             val rank = move.from.rank
-            nextPieces[(rank shl 3) or 5] = nextPieces[(rank shl 3) or 7]
-            nextPieces[(rank shl 3) or 7] = null
+            val kingRookFile = if (moving.color == PieceColor.WHITE) whiteCastleKingRookFile else blackCastleKingRookFile
+            val rookIdx = (rank shl 3) or kingRookFile
+            val rookPiece = nextPieces[rookIdx] ?: Piece(moving.color, PieceType.ROOK)
+            nextPieces[move.from.index] = null
+            nextPieces[rookIdx] = null
+            nextPieces[(rank shl 3) or 6] = moving
+            nextPieces[(rank shl 3) or 5] = rookPiece
         } else if (move.isCastleQueenSide) {
             val rank = move.from.rank
-            nextPieces[(rank shl 3) or 3] = nextPieces[(rank shl 3) or 0]
-            nextPieces[(rank shl 3) or 0] = null
+            val queenRookFile = if (moving.color == PieceColor.WHITE) whiteCastleQueenRookFile else blackCastleQueenRookFile
+            val rookIdx = (rank shl 3) or queenRookFile
+            val rookPiece = nextPieces[rookIdx] ?: Piece(moving.color, PieceType.ROOK)
+            nextPieces[move.from.index] = null
+            nextPieces[rookIdx] = null
+            nextPieces[(rank shl 3) or 2] = moving
+            nextPieces[(rank shl 3) or 3] = rookPiece
+        } else {
+            nextPieces[move.from.index] = null
+            val placedPiece = if (move.promotion != null) Piece(moving.color, move.promotion) else moving
+            nextPieces[move.to.index] = placedPiece
+
+            if (move.isEnPassant) {
+                val captureRank = if (moving.color == PieceColor.WHITE) move.to.rank - 1 else move.to.rank + 1
+                nextPieces[(captureRank shl 3) or move.to.file] = null
+            }
         }
 
         var wks = castlingRights.whiteKingSide
@@ -146,10 +185,14 @@ class ChessBoardState(
                 bks = false; bqs = false
             }
         }
-        if (move.from.index == 0 || move.to.index == 0) wqs = false
-        if (move.from.index == 7 || move.to.index == 7) wks = false
-        if (move.from.index == 56 || move.to.index == 56) bqs = false
-        if (move.from.index == 63 || move.to.index == 63) bks = false
+        val wqIdx = whiteCastleQueenRookFile
+        val wkIdx = whiteCastleKingRookFile
+        val bqIdx = (7 shl 3) or blackCastleQueenRookFile
+        val bkIdx = (7 shl 3) or blackCastleKingRookFile
+        if (move.from.index == wqIdx || move.to.index == wqIdx) wqs = false
+        if (move.from.index == wkIdx || move.to.index == wkIdx) wks = false
+        if (move.from.index == bqIdx || move.to.index == bqIdx) bqs = false
+        if (move.from.index == bkIdx || move.to.index == bkIdx) bks = false
 
         val nextEp = if (moving.type == PieceType.PAWN && kotlin.math.abs(move.to.rank - move.from.rank) == 2) {
             Square.of(move.from.file, (move.from.rank + move.to.rank) / 2)
@@ -157,13 +200,41 @@ class ChessBoardState(
             null
         }
 
-        val isReset = moving.type == PieceType.PAWN || captured != null || move.isEnPassant
+        val isReset = moving.type == PieceType.PAWN || (captured != null && !move.isCastleKingSide && !move.isCastleQueenSide) || move.isEnPassant
         val nextHalfMove = if (isReset) 0 else halfMoveClock + 1
         val nextFullMove = if (sideToMove == PieceColor.BLACK) fullMoveNumber + 1 else fullMoveNumber
         val nextSide = sideToMove.opposite()
         val nextCastling = CastlingRights(wks, wqs, bks, bqs)
 
-        val nextHash = Zobrist.hash(nextPieces, nextSide, nextCastling, nextEp)
+        val tempState = ChessBoardState(
+            pieces = nextPieces,
+            sideToMove = nextSide,
+            castlingRights = nextCastling,
+            enPassantSquare = nextEp,
+            halfMoveClock = nextHalfMove,
+            fullMoveNumber = nextFullMove,
+            positionCounts = emptyMap(),
+            variant = variant,
+            whiteChecksDelivered = whiteChecksDelivered,
+            blackChecksDelivered = blackChecksDelivered,
+            whiteCastleKingRookFile = whiteCastleKingRookFile,
+            whiteCastleQueenRookFile = whiteCastleQueenRookFile,
+            blackCastleKingRookFile = blackCastleKingRookFile,
+            blackCastleQueenRookFile = blackCastleQueenRookFile
+        )
+        val deliveredCheck = ChessMoveGenerator.isInCheck(tempState, nextSide)
+        val nextWhiteChecks = if (deliveredCheck && sideToMove == PieceColor.WHITE) whiteChecksDelivered + 1 else whiteChecksDelivered
+        val nextBlackChecks = if (deliveredCheck && sideToMove == PieceColor.BLACK) blackChecksDelivered + 1 else blackChecksDelivered
+
+        val nextHash = Zobrist.hash(
+            pieces = nextPieces,
+            sideToMove = nextSide,
+            castling = nextCastling,
+            enPassantSquare = nextEp,
+            variant = variant,
+            whiteChecksDelivered = nextWhiteChecks,
+            blackChecksDelivered = nextBlackChecks
+        )
         val nextCounts = positionCounts.toMutableMap()
         nextCounts[nextHash] = (nextCounts[nextHash] ?: 0) + 1
 
@@ -174,16 +245,114 @@ class ChessBoardState(
             enPassantSquare = nextEp,
             halfMoveClock = nextHalfMove,
             fullMoveNumber = nextFullMove,
-            positionCounts = nextCounts
+            positionCounts = nextCounts,
+            variant = variant,
+            whiteChecksDelivered = nextWhiteChecks,
+            blackChecksDelivered = nextBlackChecks,
+            whiteCastleKingRookFile = whiteCastleKingRookFile,
+            whiteCastleQueenRookFile = whiteCastleQueenRookFile,
+            blackCastleKingRookFile = blackCastleKingRookFile,
+            blackCastleQueenRookFile = blackCastleQueenRookFile
         )
     }
 
     companion object {
         const val INITIAL_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
+        const val HORDE_FEN = "rnbqkbnr/pppppppp/8/1PP2PP1/PPPPPPPP/PPPPPPPP/PPPPPPPP/PPPPPPPP w kq - 0 1"
+        const val ROOK_ODDS_FEN = "1nbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQk - 0 1"
 
-        fun initial(): ChessBoardState = fromFen(INITIAL_FEN)
+        fun initial(variant: ChessVariant = ChessVariant.STANDARD): ChessBoardState = when (variant) {
+            ChessVariant.HORDE -> fromFen(HORDE_FEN, variant = ChessVariant.HORDE)
+            ChessVariant.PIECE_ODDS -> fromFen(ROOK_ODDS_FEN, variant = ChessVariant.PIECE_ODDS)
+            ChessVariant.CHESS_360 -> createChess360State()
+            else -> fromFen(INITIAL_FEN, variant = variant)
+        }
 
-        fun fromFen(fen: String): ChessBoardState {
+        fun createChess360State(positionId: Int = kotlin.random.Random.nextInt(960)): ChessBoardState {
+            val n = ((positionId % 960) + 960) % 960
+            val rankPieces = arrayOfNulls<PieceType>(8)
+
+            // Scharnagl Chess960 bijection
+            val n2 = n / 4
+            val b1 = n % 4
+            rankPieces[b1 * 2 + 1] = PieceType.BISHOP // light square on rank 1 (files 1,3,5,7)
+
+            val n3 = n2 / 4
+            val b2 = n2 % 4
+            rankPieces[b2 * 2] = PieceType.BISHOP // dark square on rank 1 (files 0,2,4,6)
+
+            val n4 = n3 / 6
+            val qIdx = n3 % 6
+            var freeCount = 0
+            for (f in 0..7) {
+                if (rankPieces[f] == null) {
+                    if (freeCount == qIdx) {
+                        rankPieces[f] = PieceType.QUEEN
+                        break
+                    }
+                    freeCount++
+                }
+            }
+
+            // Two knights in remaining 5 empty slots (10 combinations)
+            val knightPairs = arrayOf(
+                0 to 1, 0 to 2, 0 to 3, 0 to 4,
+                1 to 2, 1 to 3, 1 to 4,
+                2 to 3, 2 to 4, 3 to 4
+            )
+            val pair = knightPairs[n4 % 10]
+            var knightSlot = 0
+            for (f in 0..7) {
+                if (rankPieces[f] == null) {
+                    if (knightSlot == pair.first || knightSlot == pair.second) {
+                        rankPieces[f] = PieceType.KNIGHT
+                    }
+                    knightSlot++
+                }
+            }
+
+            // Remaining 3 empty slots must be Rook - King - Rook in order!
+            var remSlot = 0
+            var queenRookFile = 0
+            var kingRookFile = 7
+            for (f in 0..7) {
+                if (rankPieces[f] == null) {
+                    when (remSlot) {
+                        0 -> {
+                            rankPieces[f] = PieceType.ROOK
+                            queenRookFile = f
+                        }
+                        1 -> rankPieces[f] = PieceType.KING
+                        else -> {
+                            rankPieces[f] = PieceType.ROOK
+                            kingRookFile = f
+                        }
+                    }
+                    remSlot++
+                }
+            }
+
+            val blackRank = rankPieces.map { Piece(PieceColor.BLACK, it!!).toFenChar() }.joinToString("")
+            val whiteRank = rankPieces.map { Piece(PieceColor.WHITE, it!!).toFenChar() }.joinToString("")
+            val fen = "$blackRank/pppppppp/8/8/8/8/PPPPPPPP/$whiteRank w KQkq - 0 1"
+            return fromFen(
+                fen = fen,
+                variant = ChessVariant.CHESS_360,
+                whiteCastleKingRookFile = kingRookFile,
+                whiteCastleQueenRookFile = queenRookFile,
+                blackCastleKingRookFile = kingRookFile,
+                blackCastleQueenRookFile = queenRookFile
+            )
+        }
+
+        fun fromFen(
+            fen: String,
+            variant: ChessVariant = ChessVariant.STANDARD,
+            whiteCastleKingRookFile: Int? = null,
+            whiteCastleQueenRookFile: Int? = null,
+            blackCastleKingRookFile: Int? = null,
+            blackCastleQueenRookFile: Int? = null
+        ): ChessBoardState {
             val parts = fen.trim().split(Regex("\\s+"))
             require(parts.size >= 4) { "Invalid FEN: $fen" }
             val pieces = arrayOfNulls<Piece>(64)
@@ -216,7 +385,31 @@ class ChessBoardState(
             val halfMove = parts.getOrNull(4)?.toIntOrNull() ?: 0
             val fullMove = parts.getOrNull(5)?.toIntOrNull() ?: 1
 
-            val initialHash = Zobrist.hash(pieces, side, castling, ep)
+            fun inferRookFiles(color: PieceColor, homeRank: Int): Pair<Int, Int> {
+                val kingSq = (0..7).firstOrNull { f ->
+                    val p = pieces[(homeRank shl 3) or f]
+                    p != null && p.color == color && p.type == PieceType.KING
+                } ?: 4
+                val qRook = (0 until kingSq).firstOrNull { f ->
+                    val p = pieces[(homeRank shl 3) or f]
+                    p != null && p.color == color && p.type == PieceType.ROOK
+                } ?: 0
+                val kRook = ((kingSq + 1)..7).lastOrNull { f ->
+                    val p = pieces[(homeRank shl 3) or f]
+                    p != null && p.color == color && p.type == PieceType.ROOK
+                } ?: 7
+                return qRook to kRook
+            }
+
+            val (inferredWQ, inferredWK) = inferRookFiles(PieceColor.WHITE, 0)
+            val (inferredBQ, inferredBK) = inferRookFiles(PieceColor.BLACK, 7)
+
+            val wq = whiteCastleQueenRookFile ?: if (variant == ChessVariant.CHESS_360) inferredWQ else 0
+            val wk = whiteCastleKingRookFile ?: if (variant == ChessVariant.CHESS_360) inferredWK else 7
+            val bq = blackCastleQueenRookFile ?: if (variant == ChessVariant.CHESS_360) inferredBQ else 0
+            val bk = blackCastleKingRookFile ?: if (variant == ChessVariant.CHESS_360) inferredBK else 7
+
+            val initialHash = Zobrist.hash(pieces, side, castling, ep, variant, 0, 0)
             return ChessBoardState(
                 pieces = pieces,
                 sideToMove = side,
@@ -224,7 +417,14 @@ class ChessBoardState(
                 enPassantSquare = ep,
                 halfMoveClock = halfMove,
                 fullMoveNumber = fullMove,
-                positionCounts = mapOf(initialHash to 1)
+                positionCounts = mapOf(initialHash to 1),
+                variant = variant,
+                whiteChecksDelivered = 0,
+                blackChecksDelivered = 0,
+                whiteCastleKingRookFile = wk,
+                whiteCastleQueenRookFile = wq,
+                blackCastleKingRookFile = bk,
+                blackCastleQueenRookFile = bq
             )
         }
     }

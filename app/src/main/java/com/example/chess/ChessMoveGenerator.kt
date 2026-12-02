@@ -98,6 +98,9 @@ object ChessMoveGenerator {
     fun generateLegalMoves(state: ChessBoardState): List<ChessMove> {
         val pseudo = generatePseudoLegalMoves(state)
         val us = state.sideToMove
+        if (state.variant == ChessVariant.HORDE && us == PieceColor.WHITE) {
+            return pseudo
+        }
         val them = us.opposite()
         return pseudo.filter { move ->
             val next = state.applyMove(move)
@@ -114,7 +117,40 @@ object ChessMoveGenerator {
         return generateLegalMoves(state).firstOrNull { it.toUci() == clean }
     }
 
+    private fun isKingOnHill(kingSq: Square?): Boolean =
+        kingSq != null && kingSq.file in 3..4 && kingSq.rank in 3..4
+
     fun gameTermination(state: ChessBoardState, legalMoves: List<ChessMove> = generateLegalMoves(state)): GameTermination {
+        if (state.variant == ChessVariant.KING_OF_THE_HILL) {
+            if (isKingOnHill(state.findKing(PieceColor.WHITE))) {
+                return GameTermination.KingOfTheHillWin(PieceColor.WHITE)
+            }
+            if (isKingOnHill(state.findKing(PieceColor.BLACK))) {
+                return GameTermination.KingOfTheHillWin(PieceColor.BLACK)
+            }
+        }
+        if (state.variant == ChessVariant.HORDE) {
+            val whiteHasPieces = state.pieces.any { it?.color == PieceColor.WHITE }
+            if (!whiteHasPieces) {
+                return GameTermination.HordeCleared(PieceColor.BLACK)
+            }
+        }
+        if (state.variant == ChessVariant.THREE_CHECK) {
+            if (state.whiteChecksDelivered >= 3) {
+                return if (legalMoves.isEmpty() && isInCheck(state, PieceColor.BLACK)) {
+                    GameTermination.Checkmate(PieceColor.WHITE)
+                } else {
+                    GameTermination.ThreeCheckWin(PieceColor.WHITE)
+                }
+            }
+            if (state.blackChecksDelivered >= 3) {
+                return if (legalMoves.isEmpty() && isInCheck(state, PieceColor.WHITE)) {
+                    GameTermination.Checkmate(PieceColor.BLACK)
+                } else {
+                    GameTermination.ThreeCheckWin(PieceColor.BLACK)
+                }
+            }
+        }
         if (legalMoves.isEmpty()) {
             return if (isInCheck(state, state.sideToMove)) {
                 GameTermination.Checkmate(state.sideToMove.opposite())
@@ -128,7 +164,10 @@ object ChessMoveGenerator {
         if (state.halfMoveClock >= 100) {
             return GameTermination.FiftyMoveRule
         }
-        if (isInsufficientMaterial(state)) {
+        if (state.variant != ChessVariant.KING_OF_THE_HILL &&
+            state.variant != ChessVariant.HORDE &&
+            isInsufficientMaterial(state)
+        ) {
             return GameTermination.InsufficientMaterial
         }
         return GameTermination.InProgress
@@ -195,7 +234,9 @@ object ChessMoveGenerator {
                                 }
                             } else {
                                 moves.add(ChessMove(from, Square(oneStepIdx)))
-                                if (r == startRank) {
+                                val canDoublePush = r == startRank ||
+                                    (state.variant == ChessVariant.HORDE && us == PieceColor.WHITE && r == 0)
+                                if (canDoublePush) {
                                     val twoStepRank = r + 2 * dir
                                     val twoStepIdx = (twoStepRank shl 3) or f
                                     if (state.pieces[twoStepIdx] == null) {
@@ -254,40 +295,62 @@ object ChessMoveGenerator {
                             }
                         }
                     }
-                    // Castling
+                    // Castling (Standard & Chess 360 / 960)
                     val homeRank = if (us == PieceColor.WHITE) 0 else 7
-                    if (r == homeRank && f == 4 && !isSquareAttacked(state, from, them)) {
+                    val kingStartAllowed = if (state.variant == ChessVariant.CHESS_360) {
+                        r == homeRank
+                    } else {
+                        r == homeRank && f == 4
+                    }
+                    if (kingStartAllowed && !isSquareAttacked(state, from, them)) {
                         val canKingSide = if (us == PieceColor.WHITE) state.castlingRights.whiteKingSide else state.castlingRights.blackKingSide
                         val canQueenSide = if (us == PieceColor.WHITE) state.castlingRights.whiteQueenSide else state.castlingRights.blackQueenSide
+                        val kingRookFile = if (us == PieceColor.WHITE) state.whiteCastleKingRookFile else state.blackCastleKingRookFile
+                        val queenRookFile = if (us == PieceColor.WHITE) state.whiteCastleQueenRookFile else state.blackCastleQueenRookFile
 
-                        if (canKingSide) {
-                            val fSq = Square.of(5, homeRank)
-                            val gSq = Square.of(6, homeRank)
-                            val hRook = state.pieces[(homeRank shl 3) or 7]
-                            if (hRook?.color == us && hRook.type == PieceType.ROOK &&
-                                state.pieces[fSq.index] == null && state.pieces[gSq.index] == null &&
-                                !isSquareAttacked(state, fSq, them) && !isSquareAttacked(state, gSq, them)
-                            ) {
-                                moves.add(ChessMove(from, gSq, isCastleKingSide = true))
-                            }
+                        if (canKingSide && canCastleVia(state, us, them, homeRank, f, kingRookFile, kingDestFile = 6, rookDestFile = 5)) {
+                            val targetFile = if (f == 6) kingRookFile else 6
+                            moves.add(ChessMove(from, Square.of(targetFile, homeRank), isCastleKingSide = true))
                         }
-                        if (canQueenSide) {
-                            val dSq = Square.of(3, homeRank)
-                            val cSq = Square.of(2, homeRank)
-                            val bSq = Square.of(1, homeRank)
-                            val aRook = state.pieces[(homeRank shl 3) or 0]
-                            if (aRook?.color == us && aRook.type == PieceType.ROOK &&
-                                state.pieces[dSq.index] == null && state.pieces[cSq.index] == null && state.pieces[bSq.index] == null &&
-                                !isSquareAttacked(state, dSq, them) && !isSquareAttacked(state, cSq, them)
-                            ) {
-                                moves.add(ChessMove(from, cSq, isCastleQueenSide = true))
-                            }
+                        if (canQueenSide && canCastleVia(state, us, them, homeRank, f, queenRookFile, kingDestFile = 2, rookDestFile = 3)) {
+                            val targetFile = if (f == 2) queenRookFile else 2
+                            moves.add(ChessMove(from, Square.of(targetFile, homeRank), isCastleQueenSide = true))
                         }
                     }
                 }
             }
         }
         return moves
+    }
+
+    private fun canCastleVia(
+        state: ChessBoardState,
+        us: PieceColor,
+        them: PieceColor,
+        homeRank: Int,
+        kingFile: Int,
+        rookFile: Int,
+        kingDestFile: Int,
+        rookDestFile: Int
+    ): Boolean {
+        val rook = state.pieces[(homeRank shl 3) or rookFile]
+        if (rook == null || rook.color != us || rook.type != PieceType.ROOK) return false
+
+        val kMin = minOf(kingFile, kingDestFile)
+        val kMax = maxOf(kingFile, kingDestFile)
+        val rMin = minOf(rookFile, rookDestFile)
+        val rMax = maxOf(rookFile, rookDestFile)
+        val minClear = minOf(kMin, rMin)
+        val maxClear = maxOf(kMax, rMax)
+
+        for (file in minClear..maxClear) {
+            if (file == kingFile || file == rookFile) continue
+            if (state.pieces[(homeRank shl 3) or file] != null) return false
+        }
+        for (file in kMin..kMax) {
+            if (isSquareAttacked(state, Square.of(file, homeRank), them)) return false
+        }
+        return true
     }
 
     private fun addSlidingMoves(

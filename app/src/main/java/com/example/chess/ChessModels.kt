@@ -105,22 +105,109 @@ data class ChessMove(
     }
 }
 
+enum class ChessVariant(
+    val displayName: String,
+    val shortBadge: String,
+    val tagline: String,
+    val rulesSummary: String
+) {
+    STANDARD(
+        displayName = "Classic Chess",
+        shortBadge = "Classic",
+        tagline = "Traditional FIDE chess with full coach tools",
+        rulesSummary = "Standard starting setup and classic checkmate rules."
+    ),
+    CHESS_360(
+        displayName = "Chess 360 (960)",
+        shortBadge = "360 / 960",
+        tagline = "Fischer Random shuffled back rank every match",
+        rulesSummary = "Back-rank pieces are randomized symmetrically with opposite-color bishops and king between rooks. Castling lands King on g/c and Rook on f/d."
+    ),
+    RAPID_FIRE(
+        displayName = "Rapid Fire",
+        shortBadge = "Rapid Fire",
+        tagline = "Fast countdown blitz & bullet clock challenge",
+        rulesSummary = "Live speed-chess clocks tick down every move. Beat your opponent or flag their clock before time runs out!"
+    ),
+    THREE_CHECK(
+        displayName = "3-Check",
+        shortBadge = "3-Check",
+        tagline = "Deliver 3 checks to claim instant victory",
+        rulesSummary = "Standard setup, but checking the enemy King 3 times wins immediately—even without checkmate."
+    ),
+    KING_OF_THE_HILL(
+        displayName = "King of the Hill",
+        shortBadge = "KOTH",
+        tagline = "Crown the center (d4, e4, d5, e5) with your King",
+        rulesSummary = "March your King safely onto any of the 4 glowing center squares (d4, e4, d5, e5) or deliver checkmate to win."
+    ),
+    HORDE(
+        displayName = "Horde Chess",
+        shortBadge = "Horde",
+        tagline = "36-pawn White wave vs Black's royal army",
+        rulesSummary = "White fields 36 pawns with no King and wins by checkmating Black. Black wins by capturing every White piece."
+    ),
+    PIECE_ODDS(
+        displayName = "Rook Odds",
+        shortBadge = "Odds",
+        tagline = "Asymmetric handicap duel (Black plays a Rook down)",
+        rulesSummary = "Balanced handicap table game where one side starts without the a8 Rook for fast attacking fireworks."
+    );
+
+    companion object {
+        fun fromName(raw: String?): ChessVariant = entries.firstOrNull { it.name == raw } ?: STANDARD
+    }
+}
+
+enum class TimeControlPreset(
+    val displayName: String,
+    val shortLabel: String,
+    val initialTimeMs: Long,
+    val incrementMs: Long
+) {
+    UNLIMITED("Untimed", "Untimed", 0L, 0L),
+    BULLET_1_0("Bullet 1+0", "1+0", 60_000L, 0L),
+    RAPID_FIRE_3_0("Rapid Fire 3+0", "3+0", 180_000L, 0L),
+    BLITZ_3_2("Blitz 3+2", "3+2", 180_000L, 2_000L),
+    RAPID_5_3("Rapid 5+3", "5+3", 300_000L, 3_000L),
+    CLASSICAL_10_0("Rapid 10+0", "10+0", 600_000L, 0L);
+
+    val isTimed: Boolean get() = initialTimeMs > 0L
+}
+
 sealed interface GameTermination {
     data object InProgress : GameTermination
     data class Checkmate(val winner: PieceColor) : GameTermination
+    data class ThreeCheckWin(val winner: PieceColor) : GameTermination
+    data class KingOfTheHillWin(val winner: PieceColor) : GameTermination
+    data class Timeout(val winner: PieceColor) : GameTermination
+    data class HordeCleared(val winner: PieceColor) : GameTermination
     data object Stalemate : GameTermination
     data object ThreefoldRepetition : GameTermination
     data object FiftyMoveRule : GameTermination
     data object InsufficientMaterial : GameTermination
 
-    fun resultString(): String = when (this) {
-        is Checkmate -> if (winner == PieceColor.WHITE) "1-0" else "0-1"
-        InProgress -> "*"
-        else -> "1/2-1/2"
+    fun winnerOrNull(): PieceColor? = when (this) {
+        is Checkmate -> winner
+        is ThreeCheckWin -> winner
+        is KingOfTheHillWin -> winner
+        is Timeout -> winner
+        is HordeCleared -> winner
+        else -> null
+    }
+
+    fun resultString(): String = when (val w = winnerOrNull()) {
+        PieceColor.WHITE -> "1-0"
+        PieceColor.BLACK -> "0-1"
+        null -> if (this is InProgress) "*" else "1/2-1/2"
     }
 
     fun label(): String = when (this) {
         is Checkmate -> "Checkmate (${if (winner == PieceColor.WHITE) "White" else "Black"} wins)"
+        is ThreeCheckWin -> "3-Check Victory! (${if (winner == PieceColor.WHITE) "White" else "Black"} wins)"
+        is KingOfTheHillWin -> "King of the Hill! (${if (winner == PieceColor.WHITE) "White" else "Black"} wins)"
+        is Timeout -> "Time Out (${if (winner == PieceColor.WHITE) "White" else "Black"} wins)"
+        is HordeCleared -> "Horde Cleared! (${if (winner == PieceColor.WHITE) "White" else "Black"} wins)"
         Stalemate -> "Draw by Stalemate"
         ThreefoldRepetition -> "Draw by Threefold Repetition"
         FiftyMoveRule -> "Draw by 50-Move Rule"
@@ -172,13 +259,34 @@ data class BoardMaterialSummary(
 }
 
 fun computeMaterialSummary(board: ChessBoardState): BoardMaterialSummary {
-    val startCounts = mapOf(
-        PieceType.QUEEN to 1,
-        PieceType.ROOK to 2,
-        PieceType.BISHOP to 2,
-        PieceType.KNIGHT to 2,
-        PieceType.PAWN to 8
-    )
+    val startWhiteCounts = if (board.variant == ChessVariant.HORDE) {
+        mapOf(PieceType.PAWN to 36)
+    } else {
+        mapOf(
+            PieceType.QUEEN to 1,
+            PieceType.ROOK to 2,
+            PieceType.BISHOP to 2,
+            PieceType.KNIGHT to 2,
+            PieceType.PAWN to 8
+        )
+    }
+    val startBlackCounts = if (board.variant == ChessVariant.PIECE_ODDS) {
+        mapOf(
+            PieceType.QUEEN to 1,
+            PieceType.ROOK to 1,
+            PieceType.BISHOP to 2,
+            PieceType.KNIGHT to 2,
+            PieceType.PAWN to 8
+        )
+    } else {
+        mapOf(
+            PieceType.QUEEN to 1,
+            PieceType.ROOK to 2,
+            PieceType.BISHOP to 2,
+            PieceType.KNIGHT to 2,
+            PieceType.PAWN to 8
+        )
+    }
     val pointValues = mapOf(
         PieceType.QUEEN to 9,
         PieceType.ROOK to 5,
@@ -206,13 +314,13 @@ fun computeMaterialSummary(board: ChessBoardState): BoardMaterialSummary {
     val order = listOf(PieceType.QUEEN, PieceType.ROOK, PieceType.BISHOP, PieceType.KNIGHT, PieceType.PAWN)
     val capturedByWhite = buildList {
         for (type in order) {
-            val missing = ((startCounts[type] ?: 0) - (presentBlack[type] ?: 0)).coerceAtLeast(0)
+            val missing = ((startBlackCounts[type] ?: 0) - (presentBlack[type] ?: 0)).coerceAtLeast(0)
             repeat(missing) { add(Piece(PieceColor.BLACK, type)) }
         }
     }
     val capturedByBlack = buildList {
         for (type in order) {
-            val missing = ((startCounts[type] ?: 0) - (presentWhite[type] ?: 0)).coerceAtLeast(0)
+            val missing = ((startWhiteCounts[type] ?: 0) - (presentWhite[type] ?: 0)).coerceAtLeast(0)
             repeat(missing) { add(Piece(PieceColor.WHITE, type)) }
         }
     }

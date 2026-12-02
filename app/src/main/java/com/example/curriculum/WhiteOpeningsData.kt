@@ -161,7 +161,7 @@ object WhiteOpeningsData {
                 correctMoveSan = "Nxd4",
                 whyCorrect = "Nxd4 wins back the pawn immediately while centralizing the knight and opening the d-file.",
                 wrongMoveConsequences = mapOf(
-                    "Qxd4" to "4. Qxd4 allows 4...Nxd4? Wait—4...Nxd4 isn't legal? No, Nc6 takes d4! Losing the queen immediately!",
+                    "Qxd4" to "4. Qxd4 loses the queen immediately to 4...Nxd4!",
                     "c3" to "4. c3 enters the Scotch Gambit, sacrificing a pawn—valid as a gambit, though Nxd4 is the principled mainline."
                 )
             )
@@ -202,10 +202,10 @@ object WhiteOpeningsData {
                 OpeningVariation("Queen's Gambit Declined", "2...e6 3. Nc3 Nf6 4. Bg5", "Classical battle over d5 and e4."),
                 OpeningVariation("Queen's Gambit Accepted", "2...dxc4 3. Nf3 Nf6 4. e3", "Black concedes the center for quick piece play.")
             ),
-            practiceFen = "rnbqkbnr/ppp1pppp/8/3p4/2PP4/8/PP2PPPP/RNBQKBNR b KQkq - 0 2",
-            practicePrompt = "See how Black's 2...dxc4 creates a tactical test: if White plays 3. e3 b5?, what move undermines Black's greedy queenside?",
-            practiceSolutionUci = "d5c4",
-            practiceExplanation = "Understanding both sides: 2...dxc4 accepts the gambit temporarily, allowing White to build a strong e4/e3 center.",
+            practiceFen = "rnbqkbnr/p1p1pppp/8/1p6/2pP4/4P3/PP3PPP/RNBQKBNR w KQkq b6 0 4",
+            practicePrompt = "Black accepted the gambit (2...dxc4) and greedily tried to guard it with 3...b5?. Undermine Black's queenside pawn chain immediately!",
+            practiceSolutionUci = "a2a4",
+            practiceExplanation = "4. a4! undermines b5; if 4...c6 5. axb5 cxb5 6. Qf3 wins a full rook on a8 along the long diagonal.",
             quiz = OpeningQuizQuestion(
                 prompt = "White plays 1. d4 d5. Why is 2. c4 played before 2. Nc3?",
                 fen = "rnbqkbnr/ppp1pppp/8/3p4/3P4/8/PPP1PPPP/RNBQKBNR w KQkq - 0 2",

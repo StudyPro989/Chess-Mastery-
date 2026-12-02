@@ -114,6 +114,7 @@ import com.example.ui.theme.EvalMissed
 import com.example.ui.theme.EvalMistake
 import com.example.ui.theme.HairlineBorder
 import com.example.ui.theme.IvoryText
+import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.MetallicGold
 import com.example.ui.theme.ObsidianBlack
 import com.example.ui.theme.SoftGraphite
@@ -1087,6 +1088,9 @@ fun PlayerBoardStrip(
     isActiveTurn: Boolean,
     capturedPieces: List<Piece>,
     materialLead: Int,
+    statusBadge: String? = null,
+    clockText: String? = null,
+    isLowTime: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     Surface(
@@ -1157,13 +1161,53 @@ fun PlayerBoardStrip(
                     }
                 }
             }
-            if (isActiveTurn) {
-                Box(
-                    modifier = Modifier
-                        .size(10.dp)
-                        .clip(CircleShape)
-                        .background(MetallicGold)
-                )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                if (!statusBadge.isNullOrBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = DeepGoldContainer,
+                        border = BorderStroke(1.dp, MetallicGold.copy(alpha = 0.6f))
+                    ) {
+                        Text(
+                            text = statusBadge,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ChampagneGold,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                        )
+                    }
+                }
+                if (!clockText.isNullOrBlank()) {
+                    val clockColor = when {
+                        isLowTime && isActiveTurn -> EvalBlunder
+                        isActiveTurn -> MetallicGold
+                        else -> WarmGrey
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = if (isActiveTurn) Color(0xFF151820) else CharcoalSlate,
+                        border = BorderStroke(1.dp, clockColor.copy(alpha = if (isActiveTurn) 0.85f else 0.4f))
+                    ) {
+                        Text(
+                            text = clockText,
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp,
+                            color = clockColor,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    }
+                } else if (isActiveTurn) {
+                    Box(
+                        modifier = Modifier
+                            .size(10.dp)
+                            .clip(CircleShape)
+                            .background(MetallicGold)
+                    )
+                }
             }
         }
     }

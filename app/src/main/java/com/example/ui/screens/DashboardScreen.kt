@@ -347,7 +347,7 @@ fun DashboardScreen(
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                             QuickActionTile("Mind Map", "Visual roadmap", Icons.Filled.AccountTree, onOpenMindMap, Modifier.weight(1f), "quick_mind_map")
                             QuickActionTile("Think Coach", "7-step guide", Icons.Filled.Psychology, onOpenThinkCoach, Modifier.weight(1f), "quick_think_coach")
-                            QuickActionTile("Play Chess", "AI & analysis", Icons.Filled.SportsEsports, onOpenPlayGame, Modifier.weight(1f), "quick_play_game")
+                            QuickActionTile("Play & Games", "360, 3-Check & AI", Icons.Filled.SportsEsports, onOpenPlayGame, Modifier.weight(1f), "quick_play_game")
                             QuickActionTile("Daily Puzzle", "Spot tactics", Icons.Filled.Bolt, onOpenDailyPuzzle, Modifier.weight(1f), "quick_daily_puzzle")
                         }
                     } else {
@@ -357,7 +357,7 @@ fun DashboardScreen(
                                 QuickActionTile("Think Coach", "7-step guide", Icons.Filled.Psychology, onOpenThinkCoach, Modifier.weight(1f), "quick_think_coach")
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                                QuickActionTile("Play Chess", "AI & analysis", Icons.Filled.SportsEsports, onOpenPlayGame, Modifier.weight(1f), "quick_play_game")
+                                QuickActionTile("Play & Games", "360, 3-Check & AI", Icons.Filled.SportsEsports, onOpenPlayGame, Modifier.weight(1f), "quick_play_game")
                                 QuickActionTile("Daily Puzzle", "Spot tactics", Icons.Filled.Bolt, onOpenDailyPuzzle, Modifier.weight(1f), "quick_daily_puzzle")
                             }
                         }

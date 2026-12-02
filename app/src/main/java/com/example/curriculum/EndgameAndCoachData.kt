@@ -13,9 +13,9 @@ object EndgameAndCoachData {
             conceptExplanation = "Direct opposition occurs when two kings face each other separated by a single square. The side NOT to move holds the opposition, forcing the other king to yield ground.",
             whyWinOrDraw = "White's king already stands in front of the pawn on the 6th rank. Stepping to d6 or f6 outflanks Black's king and escorts e6-e7-e8=Q cleanly.",
             exercisePrompt = "White to move. Keep your king in front of the pawn (step to d6) to outflank Black's king and guarantee promotion.",
-            solutionMovesUci = listOf("e6d6"),
+            solutionMovesUci = listOf("e6d6", "e6f6"),
             hint = "Step diagonally forward with your king rather than pushing the pawn too early.",
-            postMoveExplanation = "1. Kd6! threatens 2. e6 followed by 3. Kd7, escorting the pawn straight to promotion."
+            postMoveExplanation = "1. Kd6! (or Kf6!) threatens 2. e6 followed by 3. Kd7, escorting the pawn straight to promotion."
         ),
         EndgameLessonEntry(
             id = "end_kp_key_squares",
@@ -25,9 +25,9 @@ object EndgameAndCoachData {
             conceptExplanation = "Every pawn on the 1st-4th rank has three 'key squares' two ranks ahead of it (d6, e6, f6 for an e4 pawn). Reaching any key square with your king guarantees a win.",
             whyWinOrDraw = "If White pushes 1. e5?? then 1...Kxe5 draws! Instead, White advances the king first toward f4/d4 to seize the opposition and reach the key squares.",
             exercisePrompt = "White to move. Advance your king ahead of the pawn toward the key squares (d6, e6, f6).",
-            solutionMovesUci = listOf("e3f4"),
-            hint = "Keep your king in front of the pawn—step to f4 to seize the initiative.",
-            postMoveExplanation = "1. Kf4! keeps the king ahead of the pawn. If 1...Kf6 2. e5+ Ke6 3. Ke4! White gains the key opposition and marches to d5/f5."
+            solutionMovesUci = listOf("e3f4", "e3d4"),
+            hint = "Keep your king in front of the pawn—step to f4 (or d4) to seize the initiative.",
+            postMoveExplanation = "1. Kf4! (or Kd4!) keeps the king ahead of the pawn and seizes the opposition toward the key squares."
         ),
         EndgameLessonEntry(
             id = "end_rule_of_square",
@@ -81,13 +81,13 @@ object EndgameAndCoachData {
             id = "end_minor_piece",
             title = "Minor-Piece Ending: Good vs Bad Bishop",
             category = "Minor-Piece Endings",
-            fen = "8/5k2/4p1p1/3pP1P1/3P4/3B1K2/3b4/8 w - - 0 1",
+            fen = "8/3b2k1/p3p1p1/3pP1P1/3P4/3B4/P4K2/8 w - - 0 1",
             conceptExplanation = "A 'bad' bishop is trapped behind its own pawns on the same color squares. A 'good' bishop attacks the opponent's fixed pawns on the opposite color.",
-            whyWinOrDraw = "White's pawns sit on dark squares (d4, e5, g5), leaving White's light-squared bishop free to target Black's fixed light-squared pawns (d5, e6, g6) while White's king infiltrates on dark squares.",
-            exercisePrompt = "White to move. Centralize and challenge Black's bishop with your king while keeping dark-square infiltration open.",
-            solutionMovesUci = listOf("f3e2"),
-            hint = "Attack Black's passive bishop with your king (Ke2).",
-            postMoveExplanation = "1. Ke2! drives away Black's light-squared bishop while preserving White's dark-square infiltration routes toward c5 and b6."
+            whyWinOrDraw = "White's pawns sit on dark squares (d4, e5, g5), leaving White's light-squared bishop free to capture Black's fixed light-squared pawns (a6, d5, e6, g6) while Black's light-squared bishop on d7 is passive behind its own pawns.",
+            exercisePrompt = "White to move. Exploit Black's bad bishop by capturing an undefended pawn on your bishop's diagonal!",
+            solutionMovesUci = listOf("d3a6"),
+            hint = "Your good light-squared bishop on d3 has a clear diagonal to Black's fixed a6 pawn.",
+            postMoveExplanation = "1. Bxa6! wins a clean pawn and creates a decisive passed a-pawn because Black's bad light-squared bishop is blocked behind d5 and e6."
         ),
         EndgameLessonEntry(
             id = "end_limited_material",
@@ -144,7 +144,7 @@ object EndgameAndCoachData {
             id = "think_pos_01",
             title = "Improve Your Worst Piece & Seize the Outpost",
             mode = ThinkTrainingMode.INTERMEDIATE_POSITIONAL,
-            fen = "r1bq1rk1/pp2bppp/2n1pn2/2pp4/3P4/2NBPN2/PP3PPP/R1BQ1RK1 w - - 0 9",
+            fen = "r1bq1rk1/pp2bppp/2n2n2/2pp4/3P4/2NBPN2/PP3PPP/R1BQ1RK1 w - - 0 9",
             questionUnderstandKingSafety = "Step 1 — Understand the Position: What is the key positional feature here?",
             expectedUnderstandOption = "White has an isolated/hanging c-d structure tension and an ideal e5 outpost square",
             understandOptions = listOf(
@@ -447,7 +447,7 @@ object EndgameAndCoachData {
             category = "Positional Concepts",
             definition = "A square (typically on the 4th, 5th, or 6th rank) protected by a friendly pawn where no enemy pawn can ever attack an occupying piece.",
             simpleExplanation = "A knight parked on an outpost cannot be kicked away by pawns, becoming as strong as a rook.",
-            exampleFen = "r2q1rk1/pp2bppp/2n1pn2/2pp4/3P4/2NBPN2/PP3PPP/R2Q1RK1 w - - 0 1",
+            exampleFen = "r2q1rk1/pp2bppp/2n2n2/2pp4/3P4/2NBPN2/PP3PPP/R2Q1RK1 w - - 0 1",
             realisticExample = "When the opponent advances c- and d-pawns, the e5 square becomes an unassailable outpost for White's knight once supported by f2-f4.",
             commonMistakes = "Trading off your opponent's passive knight and allowing them to recapture with a pawn, erasing the outpost hole!",
             exercisePrompt = "White to move. Jump your knight onto the central e5 outpost!",

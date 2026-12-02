@@ -26,9 +26,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Analytics
+import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.Casino
 import androidx.compose.material.icons.filled.Code
+import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Palette
-import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.SportsEsports
+import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
@@ -48,6 +54,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -58,10 +65,12 @@ import com.example.chess.AiDifficulty
 import com.example.chess.AiStyle
 import com.example.chess.ChessBoardState
 import com.example.chess.ChessMove
+import com.example.chess.ChessVariant
 import com.example.chess.GameTermination
 import com.example.chess.MoveClassification
 import com.example.chess.PieceColor
 import com.example.chess.Square
+import com.example.chess.TimeControlPreset
 import com.example.chess.computeMaterialSummary
 import com.example.data.AiCoachProvider
 import com.example.data.UserProfile
@@ -221,20 +230,34 @@ fun PlayAndAnalysisScreen(
                         item {
                             OpeningRecognitionBanner(openingLabel = state.detectedOpeningLabel)
                         }
-                        if (activeTab == "PLAY") {
-                            item {
+                        when (activeTab) {
+                            "PLAY" -> item {
                                 PlayControlsPane(
                                     state = state,
                                     viewModel = viewModel,
                                     userProfile = userProfile,
+                                    onOpenTableGames = { activeTab = "TABLE_GAMES" },
                                     onAnalyzeClicked = {
                                         activeTab = "ANALYSIS"
                                         viewModel.runFullGameAnalysis(aiProvider, saveResultToCloud = true, profile = userProfile)
                                     }
                                 )
                             }
-                        } else {
-                            item {
+                            "TABLE_GAMES" -> item {
+                                TableGamesPane(
+                                    state = state,
+                                    onStartTableGame = { variant, tc, color, vsAi ->
+                                        viewModel.startTableGame(
+                                            variant = variant,
+                                            timeControl = tc,
+                                            playerColor = color,
+                                            vsAi = vsAi
+                                        )
+                                        activeTab = "PLAY"
+                                    }
+                                )
+                            }
+                            else -> item {
                                 AnalysisPane(
                                     state = state,
                                     aiProvider = aiProvider,
@@ -293,18 +316,30 @@ fun PlayAndAnalysisScreen(
                     OpeningRecognitionBanner(openingLabel = state.detectedOpeningLabel)
                 }
                 item {
-                    if (activeTab == "PLAY") {
-                        PlayControlsPane(
+                    when (activeTab) {
+                        "PLAY" -> PlayControlsPane(
                             state = state,
                             viewModel = viewModel,
                             userProfile = userProfile,
+                            onOpenTableGames = { activeTab = "TABLE_GAMES" },
                             onAnalyzeClicked = {
                                 activeTab = "ANALYSIS"
                                 viewModel.runFullGameAnalysis(aiProvider, saveResultToCloud = true, profile = userProfile)
                             }
                         )
-                    } else {
-                        AnalysisPane(
+                        "TABLE_GAMES" -> TableGamesPane(
+                            state = state,
+                            onStartTableGame = { variant, tc, color, vsAi ->
+                                viewModel.startTableGame(
+                                    variant = variant,
+                                    timeControl = tc,
+                                    playerColor = color,
+                                    vsAi = vsAi
+                                )
+                                activeTab = "PLAY"
+                            }
+                        )
+                        else -> AnalysisPane(
                             state = state,
                             aiProvider = aiProvider,
                             groqConfigured = groqConfigured,
@@ -342,7 +377,11 @@ private fun PlayHeaderBar(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState())
         ) {
-            listOf("PLAY" to "Play & Train", "ANALYSIS" to "Game Review").forEach { (key, label) ->
+            listOf(
+                "PLAY" to "Play",
+                "TABLE_GAMES" to "Table Games",
+                "ANALYSIS" to "Game Review"
+            ).forEach { (key, label) ->
                 val selected = activeTab == key
                 FilterChip(
                     selected = selected,
@@ -460,6 +499,7 @@ private fun TabletBoardWorkspace(
                 allowedSide = if (state.vsAiEnabled) state.playerColor else null,
                 lastMove = displayedLastMove,
                 suggestedArrow = suggestedArrow,
+                highlightedSquares = if (activeTab != "ANALYSIS") state.variantBoardHighlights else emptySet(),
                 onMoveSelected = viewModel::onPlayerMove,
                 modifier = Modifier.size(boardSize)
             )
@@ -531,6 +571,7 @@ private fun MobileBoardPane(
             allowedSide = if (state.vsAiEnabled) state.playerColor else null,
             lastMove = displayedLastMove,
             suggestedArrow = suggestedArrow,
+            highlightedSquares = if (activeTab != "ANALYSIS") state.variantBoardHighlights else emptySet(),
             onMoveSelected = viewModel::onPlayerMove,
             modifier = Modifier.size(boardSize)
         )
@@ -557,6 +598,19 @@ private fun MobileBoardPane(
     }
 }
 
+private fun formatClockMs(ms: Long): String {
+    val totalTenths = (ms.coerceAtLeast(0L) + 99L) / 100L
+    val totalSec = totalTenths / 10L
+    val mins = totalSec / 60L
+    val secs = totalSec % 60L
+    return if (ms in 1L..19_999L) {
+        val tenths = totalTenths % 10L
+        "%d:%02d.%d".format(mins, secs, tenths)
+    } else {
+        "%d:%02d".format(mins, secs)
+    }
+}
+
 @Composable
 private fun PlayerStripForSide(
     side: PieceColor,
@@ -572,6 +626,15 @@ private fun PlayerStripForSide(
     val lead = if (side == PieceColor.WHITE) material.whitePointLead else material.blackPointLead
     val active = state.termination is GameTermination.InProgress && displayedBoard.sideToMove == side
 
+    val checkBadge = if (displayedBoard.variant == ChessVariant.THREE_CHECK) {
+        val delivered = if (side == PieceColor.WHITE) displayedBoard.whiteChecksDelivered else displayedBoard.blackChecksDelivered
+        "Checks: $delivered/3"
+    } else null
+
+    val timeMs = if (state.timeControl.isTimed) {
+        if (side == PieceColor.WHITE) state.whiteTimeMs else state.blackTimeMs
+    } else null
+
     PlayerBoardStrip(
         name = name,
         subtitle = subtitle,
@@ -579,7 +642,10 @@ private fun PlayerStripForSide(
         isBot = isBot,
         isActiveTurn = active,
         capturedPieces = captured,
-        materialLead = lead
+        materialLead = lead,
+        statusBadge = checkBadge,
+        clockText = timeMs?.let { formatClockMs(it) },
+        isLowTime = timeMs != null && timeMs < 15_000L
     )
 }
 
@@ -593,7 +659,15 @@ private fun BoardStatusBanner(
         state.isAiThinking -> "Coach Bot is calculating..."
         state.isReviewingHistory && activeTab == "PLAY" -> "Viewing move ${state.activeSnapshotIndex}/${state.sanHistory.size} — tap >| to resume play"
         state.termination !is GameTermination.InProgress -> state.termination.label()
-        state.moveHistory.isEmpty() && activeTab == "PLAY" -> "Your move — tap or drag a piece"
+        state.moveHistory.isEmpty() && activeTab == "PLAY" -> when (state.variant) {
+            ChessVariant.CHESS_360 -> "Chess 360 #${state.chess360Id ?: 518} — Tap or drag a piece"
+            ChessVariant.THREE_CHECK -> "3-Check — Deliver 3 checks to win!"
+            ChessVariant.KING_OF_THE_HILL -> "King of the Hill — Reach d4, e4, d5, or e5 to win!"
+            ChessVariant.HORDE -> "Horde — 36 White Pawns vs Black's Army"
+            ChessVariant.RAPID_FIRE -> "Rapid Fire (${state.timeControl.shortLabel}) — Move to start clock!"
+            ChessVariant.PIECE_ODDS -> "Rook Odds — White starts up an extra Rook"
+            ChessVariant.STANDARD -> "Your move — tap or drag a piece"
+        }
         displayedBoard.sideToMove == PieceColor.WHITE -> "White to move"
         else -> "Black to move"
     }
@@ -606,10 +680,210 @@ private fun BoardStatusBanner(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
+private fun TableGamesPane(
+    state: PlayUiState,
+    onStartTableGame: (ChessVariant, TimeControlPreset, PieceColor, Boolean) -> Unit
+) {
+    var selectedVsAi by remember(state.vsAiEnabled) { mutableStateOf(state.vsAiEnabled) }
+    var selectedColor by remember(state.playerColor) { mutableStateOf(state.playerColor) }
+    var selectedSpeed by remember(state.timeControl) {
+        mutableStateOf(
+            if (state.timeControl.isTimed) state.timeControl else TimeControlPreset.RAPID_FIRE_3_0
+        )
+    }
+
+    Column(
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier.fillMaxWidth().testTag("table_games_pane")
+    ) {
+        AcademyCard(accentBorder = true, modifier = Modifier.fillMaxWidth()) {
+            Text("TABLE GAMES & VARIANTS", style = MaterialTheme.typography.labelSmall, color = MetallicGold)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "Pick a chess variant or speed arena below. Play vs Coach Bot or Pass & Play side-by-side on the same screen.",
+                style = MaterialTheme.typography.bodySmall,
+                color = WarmGrey
+            )
+            Spacer(Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                FilterChip(
+                    selected = selectedVsAi,
+                    onClick = { selectedVsAi = true },
+                    modifier = Modifier.weight(1f).testTag("table_mode_bot"),
+                    label = { Text("vs Coach Bot", maxLines = 1) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = DeepGoldContainer,
+                        selectedLabelColor = ChampagneGold
+                    )
+                )
+                FilterChip(
+                    selected = !selectedVsAi,
+                    onClick = { selectedVsAi = false },
+                    modifier = Modifier.weight(1f).testTag("table_mode_pass_play"),
+                    label = { Text("2P Pass & Play", maxLines = 1) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = DeepGoldContainer,
+                        selectedLabelColor = ChampagneGold
+                    )
+                )
+            }
+            if (selectedVsAi) {
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    PieceColor.entries.forEach { col ->
+                        FilterChip(
+                            selected = selectedColor == col,
+                            onClick = { selectedColor = col },
+                            modifier = Modifier.weight(1f),
+                            label = { Text(if (col == PieceColor.WHITE) "Play White" else "Play Black", maxLines = 1) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = DeepGoldContainer,
+                                selectedLabelColor = ChampagneGold
+                            )
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Text("CLOCK SPEED (OPTIONAL FOR VARIANTS, ACTIVE IN RAPID FIRE)", style = MaterialTheme.typography.labelSmall, color = WarmGrey)
+            Spacer(Modifier.height(4.dp))
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                TimeControlPreset.entries.forEach { preset ->
+                    FilterChip(
+                        selected = selectedSpeed == preset,
+                        onClick = { selectedSpeed = preset },
+                        modifier = Modifier.testTag("speed_chip_${preset.name.lowercase()}"),
+                        label = { Text(preset.displayName, maxLines = 1) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = DeepGoldContainer,
+                            selectedLabelColor = ChampagneGold
+                        )
+                    )
+                }
+            }
+        }
+
+        val orderedVariants = remember {
+            listOf(
+                ChessVariant.CHESS_360,
+                ChessVariant.RAPID_FIRE,
+                ChessVariant.THREE_CHECK,
+                ChessVariant.KING_OF_THE_HILL,
+                ChessVariant.HORDE,
+                ChessVariant.PIECE_ODDS,
+                ChessVariant.STANDARD
+            )
+        }
+
+        orderedVariants.forEach { variant ->
+            val isActive = state.variant == variant
+            val launchTimeControl = when {
+                variant == ChessVariant.RAPID_FIRE && !selectedSpeed.isTimed -> TimeControlPreset.RAPID_FIRE_3_0
+                variant == ChessVariant.RAPID_FIRE -> selectedSpeed
+                selectedSpeed.isTimed && variant == state.variant -> selectedSpeed
+                else -> selectedSpeed
+            }
+            val icon: ImageVector = when (variant) {
+                ChessVariant.CHESS_360 -> Icons.Filled.Casino
+                ChessVariant.RAPID_FIRE -> Icons.Filled.Bolt
+                ChessVariant.THREE_CHECK -> Icons.Filled.Shield
+                ChessVariant.KING_OF_THE_HILL -> Icons.Filled.EmojiEvents
+                ChessVariant.HORDE -> Icons.Filled.Groups
+                ChessVariant.PIECE_ODDS -> Icons.Filled.Timer
+                ChessVariant.STANDARD -> Icons.Filled.SportsEsports
+            }
+
+            AcademyCard(
+                accentBorder = isActive,
+                modifier = Modifier.fillMaxWidth().testTag("variant_card_${variant.name.lowercase()}")
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = DeepGoldContainer,
+                            border = BorderStroke(1.dp, MetallicGold.copy(alpha = 0.55f))
+                        ) {
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = variant.displayName,
+                                tint = MetallicGold,
+                                modifier = Modifier.padding(8.dp).size(20.dp)
+                            )
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = variant.displayName,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = IvoryText,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = variant.tagline,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = ChampagneGold
+                            )
+                        }
+                    }
+                    if (isActive) {
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = EvalBest.copy(alpha = 0.16f),
+                            border = BorderStroke(1.dp, EvalBest.copy(alpha = 0.6f))
+                        ) {
+                            Text(
+                                text = "ACTIVE",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = EvalBest,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = variant.rulesSummary,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = WarmGrey
+                )
+                Spacer(Modifier.height(10.dp))
+                GoldPrimaryButton(
+                    text = when {
+                        variant == ChessVariant.CHESS_360 -> "Play Chess 360 (Randomize)"
+                        variant == ChessVariant.RAPID_FIRE -> "Launch ${launchTimeControl.displayName}"
+                        else -> "Play ${variant.shortBadge}"
+                    },
+                    onClick = { onStartTableGame(variant, launchTimeControl, selectedColor, selectedVsAi) },
+                    modifier = Modifier.fillMaxWidth(),
+                    testTag = "play_variant_${variant.name.lowercase()}"
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
 private fun PlayControlsPane(
     state: PlayUiState,
     viewModel: PlayViewModel,
     userProfile: UserProfile,
+    onOpenTableGames: () -> Unit,
     onAnalyzeClicked: () -> Unit
 ) {
     if (!state.guidedWarning.isNullOrBlank()) {
@@ -631,6 +905,49 @@ private fun PlayControlsPane(
         Text(state.pgnStatusMessage, style = MaterialTheme.typography.bodySmall, color = ChampagneGold)
         Spacer(Modifier.height(8.dp))
     }
+
+    // Active Table Game & Quick Switcher
+    AcademyCard(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("TABLE GAME MODE", style = MaterialTheme.typography.labelSmall, color = MetallicGold)
+                Text(
+                    text = buildString {
+                        append(state.variant.displayName)
+                        if (state.variant == ChessVariant.CHESS_360 && state.chess360Id != null) {
+                            append(" #${state.chess360Id}")
+                        }
+                        if (state.timeControl.isTimed) {
+                            append(" • ${state.timeControl.shortLabel}")
+                        }
+                    },
+                    style = MaterialTheme.typography.titleSmall,
+                    color = IvoryText,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (state.variant == ChessVariant.CHESS_360) {
+                    GoldOutlinedButton(
+                        text = "Shuffle",
+                        onClick = { viewModel.newGame(variant = ChessVariant.CHESS_360) },
+                        testTag = "shuffle_chess_360_button"
+                    )
+                }
+                GoldOutlinedButton(
+                    text = "More Games",
+                    onClick = onOpenTableGames,
+                    testTag = "open_table_games_button"
+                )
+            }
+        }
+    }
+
+    Spacer(Modifier.height(12.dp))
 
     // Chess.com-style 2-column Move Table (clickable for instant board scrubbing)
     AcademyCard(modifier = Modifier.fillMaxWidth()) {
@@ -728,6 +1045,18 @@ private fun PlayControlsPane(
                 onCheckedChange = { viewModel.updateSettings(guided = it) },
                 colors = SwitchDefaults.colors(checkedThumbColor = MetallicGold, checkedTrackColor = DeepGoldContainer)
             )
+        }
+
+        Spacer(Modifier.height(6.dp))
+        Text("Time Control:", style = MaterialTheme.typography.labelSmall, color = WarmGrey)
+        Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            TimeControlPreset.entries.forEach { tc ->
+                FilterChip(
+                    selected = state.timeControl == tc,
+                    onClick = { viewModel.updateSettings(timeControl = tc) },
+                    label = { Text(tc.shortLabel) }
+                )
+            }
         }
 
         if (state.vsAiEnabled) {
