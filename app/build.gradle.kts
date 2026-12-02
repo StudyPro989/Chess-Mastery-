@@ -8,6 +8,12 @@ plugins {
   alias(libs.plugins.google.services)
 }
 
+val hasGoogleServicesJson = listOf(
+  file("google-services.json"),
+  file("src/debug/google-services.json"),
+  file("src/release/google-services.json")
+).any { it.exists() }
+
 android {
   namespace = "com.example"
   compileSdk { version = release(36) { minorApiLevel = 1 } }
@@ -21,11 +27,6 @@ android {
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
-    val hasGoogleServicesJson = listOf(
-      file("google-services.json"),
-      file("src/debug/google-services.json"),
-      file("src/release/google-services.json")
-    ).any { it.exists() }
     if (!hasGoogleServicesJson) {
       resValue("string", "default_web_client_id", "")
     }
@@ -71,6 +72,7 @@ android {
   buildFeatures {
     compose = true
     buildConfig = true
+    resValues = true
   }
   testOptions {
     unitTests {
@@ -100,6 +102,14 @@ secrets {
 }
 
 googleServices { missingGoogleServicesStrategy = MissingGoogleServicesStrategy.WARN }
+
+if (!hasGoogleServicesJson) {
+  tasks.configureEach {
+    if (name.startsWith("process") && name.endsWith("GoogleServices")) {
+      enabled = false
+    }
+  }
+}
 
 // Some unused dependencies are commented out below instead of being removed.
 // This makes it easy to add them back in the future if needed.
